@@ -1,0 +1,8 @@
+{
+  "name": "jogangxing",
+  "version": "1.0.0",
+  "description": "揪甘星追星社群與安全交易 Demo",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "dev": "node server.js" },
+  "dependencies": { "express": "^5.3.0" }
+}

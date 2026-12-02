@@ -1,0 +1,188 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const app = express();
+const PORT = process.env.PORT || 3000;
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const DATA_DIR = process.env.JOGANG_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
+const DB = path.join(DATA_DIR, 'db.json');
+const SEED_DB = path.join(__dirname, 'data-seed.json');
+app.use(express.json({limit:'2.5mb'}));
+app.disable('x-powered-by');
+app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');if(PRODUCTION)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');next();});
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/uploads/cards/:filename',(req,res)=>{
+  const filename=req.params.filename;
+  if(!/^[A-Za-z0-9-]+\.(jpg|png|webp)$/.test(filename))return res.sendStatus(404);
+  const file=path.join(DATA_DIR,'uploads','cards',filename);
+  if(!fs.existsSync(file))return res.sendStatus(404);
+  res.setHeader('Cache-Control','public, max-age=86400');res.sendFile(file);
+});
+const sessions = new Map(), loginAttempts = new Map(), registrationAttempts = new Map();
+const SESSION_COOKIE = 'jg_session';
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+function passwordDigest(password, salt) { return crypto.pbkdf2Sync(password, salt, 210000, 32, 'sha256').toString('hex'); }
+function newPassword(password) { const salt=crypto.randomBytes(16).toString('hex'); return {passwordSalt:salt,passwordHash:passwordDigest(password,salt)}; }
+function cookieToken(req) { const raw=req.headers.cookie||'';const part=raw.split(';').map(x=>x.trim()).find(x=>x.startsWith(SESSION_COOKIE+'='));return part?decodeURIComponent(part.slice(SESSION_COOKIE.length+1)):''; }
+function sessionUser(req) { const token=cookieToken(req),session=sessions.get(token);if(!session||session.expires<Date.now()){if(token)sessions.delete(token);return null;}return read().users.find(u=>u.id===session.userId)||null; }
+function setSession(res,user) { const token=crypto.randomBytes(32).toString('hex');sessions.set(token,{userId:user.id,expires:Date.now()+SESSION_MS});res.setHeader('Set-Cookie',`${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(SESSION_MS/1000)}${PRODUCTION?'; Secure':''}`); }
+function clearSession(req,res) { const token=cookieToken(req);if(token)sessions.delete(token);res.setHeader('Set-Cookie',`${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${PRODUCTION?'; Secure':''}`); }
+app.use('/api',(req,res,next)=>{
+  if(req.path==='/login'||req.path==='/register')return next();
+  const member=sessionUser(req);req.authUser=member;
+  if(req.method==='GET'&&req.path==='/config')return next();
+  if(req.method==='GET'&&req.path==='/state'){
+    const db=read(),now=Date.now();let changed=false;
+    const activeUser=member&&db.users.find(u=>u.id===member.id);
+    if(activeUser){activeUser.lastActiveAt=new Date(now).toISOString();changed=true;}
+    for(const project of [...(db.groups||[]),...(db.rides||[])]){
+      if(!project.paymentDeadline||new Date(project.paymentDeadline).getTime()>now||project.status!=='招募中')continue;
+      const members=project.contributions||project.reservations||[];
+      const total=members.reduce((n,p)=>n+(p.status.startsWith('Mock 已付款')?Number(p.amount||0):0),0);
+      const met=(project.joined||0)>=Number(project.minMembers||2)&&(!Number(project.targetAmount||0)||total>=Number(project.targetAmount));
+      if(met){project.status='達標，等待履約（Demo）';changed=true;continue;}
+      project.status='條件未達（Demo 已退款）';
+      for(const p of members.filter(x=>x.status.startsWith('Mock 已付款'))){
+        p.status='條件未達，Demo 退款紀錄';
+        db.refunds=db.refunds||[];db.refunds.unshift({id:id('RF'),orderId:project.id,email:p.email,amount:p.amount,reason:'未達成團門檻，依預設規則建立模擬退款',status:'Demo 已記錄退款（未執行真實退款）',createdAt:new Date().toISOString()});
+        db.ledgerEntries=db.ledgerEntries||[];db.ledgerEntries.unshift({id:id('LED'),projectId:project.id,project:project.title,type:'條件未達退款（Mock）',amount:-Number(p.amount||0),member:p.email,note:'Demo 退款紀錄；無真實金流',createdAt:new Date().toISOString()});
+      }
+      changed=true;
+    }
+    if(changed)write(db);return next();
+  }
+  if(!member)return res.status(401).json({error:'請先登入 Demo 帳戶'});
+  if(req.path.startsWith('/admin')&&member.role!=='admin')return res.status(403).json({error:'此操作限管理員 Demo 帳戶'});
+  req.demoUser=member;next();
+});
+function read(){ if(!fs.existsSync(DB)){fs.mkdirSync(DATA_DIR,{recursive:true});fs.copyFileSync(SEED_DB,DB);}return JSON.parse(fs.readFileSync(DB,'utf8')); }
+function write(db){ fs.writeFileSync(DB,JSON.stringify(db,null,2),'utf8'); }
+function id(prefix){return prefix+'-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,5).toUpperCase()}
+function score(u){const c=u.credit||{};return Math.max(0,Math.min(100,Math.round((c.completion||0)*.35+(c.review||0)*.25+(c.punctual||0)*.2+(100-(c.disputes||0)*20)*.2)));}
+app.get('/health',(req,res)=>{try{read();res.json({status:'ok'});}catch(e){res.status(500).json({status:'error'});}});
+app.get('/api/state',(req,res)=>{
+  const d=read(),actor=req.authUser,email=actor?.email,admin=actor?.role==='admin';
+  const publicProject=x=>{
+    if(admin)return x;
+    const {contributions,reservations,email,hostEmail,...safe}=x;
+    return {...safe,isOwner:Boolean(actor&&(email===actor.email||hostEmail===actor.email))};
+  };
+  res.json({...d,
+    users:(admin?d.users:actor?[actor]:[]).map(u=>({...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)})),
+    orders:admin?d.orders:d.orders.filter(x=>x.buyer===email),
+    refunds:admin?d.refunds:d.refunds.filter(x=>x.email===email),
+    disputes:admin?d.disputes:d.disputes.filter(x=>x.email===email),
+    reviews:admin?(d.reviews||[]):(d.reviews||[]).filter(x=>x.from===email||x.to===actor?.name),
+    ledgerEntries:admin?(d.ledgerEntries||[]):(d.ledgerEntries||[]).filter(x=>x.member===email),
+    groups:d.groups.filter(g=>admin||!g.archived).map(publicProject),rides:d.rides.map(publicProject)
+  });
+});
+app.get('/api/config',(req,res)=>res.json({demoAccountsEnabled:!PRODUCTION,registrationEnabled:true}));
+app.post('/api/login',(req,res)=>{
+  const key=req.ip||req.socket.remoteAddress,now=Date.now(),entry=loginAttempts.get(key)||{count:0,since:now};
+  if(now-entry.since>15*60*1000){entry.count=0;entry.since=now;}
+  if(entry.count>=10)return res.status(429).json({error:'登入嘗試次數過多，請稍後再試'});
+  const email=String(req.body.email||'').trim().toLowerCase(),password=String(req.body.password||''),db=read();
+  const u=db.users.find(x=>String(x.email).toLowerCase()===email);
+  const expected=u&&u.passwordHash?Buffer.from(u.passwordHash,'hex'):Buffer.alloc(0),actual=u?Buffer.from(passwordDigest(password,u.passwordSalt||''),'hex'):Buffer.alloc(0);
+  const valid=Boolean(u&&expected.length===actual.length&&expected.length>0&&crypto.timingSafeEqual(actual,expected));
+  if(!valid||(PRODUCTION&&u.demoSeed)||(PRODUCTION&&u.role==='admin'&&!process.env.JOGANG_ADMIN_PASSWORD)){
+    entry.count++;loginAttempts.set(key,entry);return res.status(401).json({error:'帳號或密碼錯誤'});
+  }
+  loginAttempts.delete(key);u.lastActiveAt=new Date().toISOString();write(db);setSession(res,u);
+  res.json({user:{...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)}});
+});
+app.post('/api/logout',(req,res)=>{clearSession(req,res);res.json({ok:true});});
+app.post('/api/register',(req,res)=>{
+  const key=req.ip||req.socket.remoteAddress,now=Date.now(),attempt=registrationAttempts.get(key)||{count:0,since:now};
+  if(now-attempt.since>60*60*1000){attempt.count=0;attempt.since=now;}
+  if(attempt.count>=8)return res.status(429).json({error:'註冊次數過多，請稍後再試'});
+  const db=read(),name=String(req.body.name||'').trim(),email=String(req.body.email||'').trim().toLowerCase(),password=String(req.body.password||'');
+  if(!name||!email||!password)return res.status(400).json({error:'請填妥所有欄位'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:'請輸入有效的 Email'});
+  if(password.length<8)return res.status(400).json({error:'密碼至少需要 8 個字元'});
+  if(db.users.some(u=>String(u.email).toLowerCase()===email))return res.status(409).json({error:'此 Email 已註冊'});
+  const u={id:id('U'),name,email,...newPassword(password),role:'member',createdAt:new Date().toISOString(),credit:{completion:100,review:80,punctual:100,disputes:0},kyc:'未驗證（Demo）'};
+  db.users.push(u);write(db);attempt.count++;registrationAttempts.set(key,attempt);setSession(res,u);res.json({user:{...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)}});
+});
+app.post('/api/cards',(req,res)=>{
+  const db=read(),{title,artist,price,condition,emoji,evidence,imageData}=req.body;
+  if(!title||!artist||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的商品資訊與價格'});
+  let imageUrl;
+  if(imageData){
+    const match=String(imageData).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if(!match)return res.status(400).json({error:'照片格式請使用 JPG、PNG 或 WebP'});
+    const bytes=Buffer.from(match[2],'base64');
+    if(!bytes.length||bytes.length>1500*1024)return res.status(413).json({error:'照片壓縮後需小於 1.5 MB'});
+    const valid=match[1]==='jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+    if(!valid)return res.status(400).json({error:'無法辨識此圖片檔案'});
+    const folder=path.join(DATA_DIR,'uploads','cards');fs.mkdirSync(folder,{recursive:true});
+    const extension=match[1]==='jpeg'?'jpg':match[1],filename=`${id('IMG')}.${extension}`;
+    fs.writeFileSync(path.join(folder,filename),bytes);imageUrl=`/uploads/cards/${filename}`;
+  }
+  const item={id:id('CARD'),title,artist,price:Number(price),condition,emoji,evidence,imageUrl,seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
+  db.cards.unshift(item);write(db);res.json(item);
+});
+app.post('/api/groups',(req,res)=>{
+  const db=read(),{title,artist,date,paymentDeadline,location,targetAmount,contribution,minMembers,capacity,currency,fulfillment,extraFees,refundRule}=req.body;
+  if(!title||!date||!paymentDeadline||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的揪團條件'});
+  const item={id:id('GROUP'),title,artist,date,paymentDeadline,location,targetAmount:Number(targetAmount||0),contribution:Number(contribution||0),minMembers:Number(minMembers||2),capacity:Number(capacity),currency:currency||'TWD',fulfillment,extraFees,refundRule,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',contributions:[]};
+  db.groups.unshift(item);write(db);res.json(item);
+});
+app.post('/api/rides',(req,res)=>{
+  const db=read(),{title,event,date,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
+  if(!title||!event||!date||!paymentDeadline||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的共乘條件'});
+  const item={id:id('RIDE'),title,event,date,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
+  db.rides.unshift(item);write(db);res.json(item);
+});
+app.post('/api/orders',(req,res)=>{
+  const db=read(),card=db.cards.find(x=>x.id===req.body.cardId);
+  if(!card||card.status!=='上架中')return res.status(404).json({error:'此商品已下架或不存在'});
+  const item={id:id('ORD'),cardId:card.id,title:card.title,amount:Number(card.price),buyer:req.authUser.email,seller:card.seller,status:'待付款',createdAt:new Date().toISOString()};
+  db.orders.unshift(item);write(db);res.json(item);
+});
+app.post('/api/pay/:id',(req,res)=>{
+  const db=read(),order=db.orders.find(x=>x.id===req.params.id);
+  if(!order||order.buyer!==req.authUser.email)return res.status(404).json({error:'找不到你的訂單'});
+  if(order.status!=='待付款')return res.status(409).json({error:'此訂單目前無法付款'});
+  order.status='已付款（模擬）';order.paidAt=new Date().toISOString();write(db);res.json(order);
+});
+app.post('/api/refunds',(req,res)=>{
+  const db=read(),orderId=String(req.body.orderId||''),ownOrder=db.orders.find(x=>x.id===orderId&&x.buyer===req.authUser.email),ownGroup=db.groups.find(x=>x.id===orderId&&(x.email===req.authUser.email||(x.contributions||[]).some(p=>p.email===req.authUser.email)));
+  if(!ownOrder&&!ownGroup)return res.status(404).json({error:'找不到你可申請退款的訂單或專案'});
+  const item={id:id('RF'),orderId,email:req.authUser.email,amount:Number(req.body.amount||0),reason:String(req.body.reason||''),status:'處理中（Demo）',createdAt:new Date().toISOString()};
+  db.refunds.unshift(item);write(db);res.json(item);
+});
+app.post('/api/disputes',(req,res)=>{
+  const db=read(),orderId=String(req.body.orderId||''),ownOrder=db.orders.find(x=>x.id===orderId&&x.buyer===req.authUser.email),ownGroup=db.groups.find(x=>x.id===orderId&&(x.email===req.authUser.email||(x.contributions||[]).some(p=>p.email===req.authUser.email)));
+  if(!ownOrder&&!ownGroup)return res.status(404).json({error:'找不到你可提出申訴的訂單或專案'});
+  const item={id:id('DSP'),orderId,email:req.authUser.email,reason:String(req.body.reason||''),evidence:String(req.body.evidence||''),status:'待管理員處理',createdAt:new Date().toISOString()};
+  db.disputes.unshift(item);const member=db.users.find(v=>v.email===req.authUser.email);if(member)member.credit.disputes=(member.credit.disputes||0)+1;write(db);res.json(item);
+});
+app.post('/api/join/:type/:id',(req,res)=>{
+  if(!['groups','rides'].includes(req.params.type))return res.status(400).json({error:'無效的揪團類別'});
+  const db=read(),list=db[req.params.type],item=list&&list.find(x=>x.id===req.params.id);
+  if(!item||item.archived)return res.status(404).json({error:'找不到進行中的項目'});
+  if(item.email===req.authUser.email)return res.status(409).json({error:'你是發起人，無法重複加入'});
+  item.joined=Math.min(Number(item.capacity||999),Number(item.joined||0)+1);write(db);res.json(item);
+});
+app.post('/api/admin/:type/:id',(req,res)=>{const d=read(),list=d[req.params.type],item=list&&list.find(x=>x.id===req.params.id);if(!item)return res.status(404).json({error:'找不到項目'});item.status=req.body.status||'已處理';write(d);res.json(item)});
+function migrateCredentialStore(){
+  const db=read();let dirty=false;
+  for(const u of db.users){
+    const knownDemo=['demo@jogangxing.tw','admin@jogangxing.tw'].includes(String(u.email).toLowerCase())||u.id==='U-001'||u.id==='U-ADMIN';
+    if(knownDemo&&!u.demoSeed){u.demoSeed=true;dirty=true;}
+    if(u.password){Object.assign(u,newPassword(u.password));delete u.password;dirty=true;}
+    if(u.role==='admin'){
+      if(process.env.JOGANG_ADMIN_EMAIL&&u.email!==process.env.JOGANG_ADMIN_EMAIL){u.email=process.env.JOGANG_ADMIN_EMAIL.trim().toLowerCase();dirty=true;}
+      if(process.env.JOGANG_ADMIN_PASSWORD){Object.assign(u,newPassword(process.env.JOGANG_ADMIN_PASSWORD));u.demoSeed=false;dirty=true;}
+    }
+  }
+  if(dirty)write(db);
+}
+if(PRODUCTION)app.set('trust proxy',1);
+if(PRODUCTION&&(!process.env.JOGANG_ADMIN_PASSWORD||process.env.JOGANG_ADMIN_PASSWORD.length<12))throw new Error('Production requires JOGANG_ADMIN_PASSWORD with at least 12 characters.');
+migrateCredentialStore();
+require('./features')(app,{read,write,id,score});
+app.listen(PORT,()=>console.log(`揪甘星已啟動：http://localhost:${PORT}`));

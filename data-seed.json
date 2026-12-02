@@ -1,0 +1,172 @@
+{
+  "users": [
+    {
+      "id": "U-001",
+      "name": "星星小編",
+      "email": "demo@jogangxing.tw",
+      "role": "member",
+      "credit": {
+        "completion": 96,
+        "review": 98,
+        "punctual": 95,
+        "disputes": 0
+      },
+      "kyc": "未驗證（Demo）",
+      "createdAt": "2026-11-30T16:32:01.453Z",
+      "lastActiveAt": "2026-11-30T16:54:31.784Z",
+      "demoSeed": true,
+      "passwordSalt": "7f9e90a4516f7be54df4c020b1c5a8bb",
+      "passwordHash": "efc4d7d0bef8385bd085dc83257d73463a6dbc092aa82f24d2ef9900f55a062a"
+    },
+    {
+      "id": "U-ADMIN",
+      "name": "管理員",
+      "email": "admin@jogangxing.tw",
+      "role": "admin",
+      "credit": {
+        "completion": 100,
+        "review": 100,
+        "punctual": 100,
+        "disputes": 0
+      },
+      "kyc": "未驗證（Demo）",
+      "createdAt": "2026-11-30T16:32:01.454Z",
+      "demoSeed": true,
+      "passwordSalt": "da2a57ab9be7b97fabade26ac59a78e8",
+      "passwordHash": "803b37c5f06e237bcfc9badaa67fdaeb748e57e00083f56fb25b473d1b087440",
+      "lastActiveAt": "2026-11-30T16:54:31.967Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "C-001",
+      "title": "限量小卡｜春日夢境 Ver.",
+      "artist": "SEVENTEEN",
+      "price": 380,
+      "condition": "全新未拆",
+      "seller": "月亮收藏家",
+      "emoji": "🌸",
+      "status": "上架中",
+      "demoTrustScore": 95,
+      "demoRating": 4.9,
+      "demoKyc": "模擬驗證標記（非真實 KYC）"
+    },
+    {
+      "id": "C-002",
+      "title": "演唱會特典｜星光夜色",
+      "artist": "IVE",
+      "price": 520,
+      "condition": "保存良好",
+      "seller": "藍色星球",
+      "emoji": "💎",
+      "status": "上架中",
+      "demoTrustScore": 91,
+      "demoRating": 4.8,
+      "demoKyc": "模擬驗證標記（非真實 KYC）"
+    },
+    {
+      "id": "C-003",
+      "title": "首批特典｜閃耀時刻",
+      "artist": "Stray Kids",
+      "price": 260,
+      "condition": "全新含套",
+      "seller": "奶油雲朵",
+      "emoji": "⭐",
+      "status": "上架中",
+      "demoTrustScore": 88,
+      "demoRating": 4.7,
+      "demoKyc": "模擬驗證標記（非真實 KYC）"
+    }
+  ],
+  "groups": [
+    {
+      "id": "G-001",
+      "title": "台北場一起應援！",
+      "artist": "TWICE｜演唱會應援",
+      "date": "2026-12-20",
+      "location": "台北大巨蛋",
+      "joined": 8,
+      "capacity": 12,
+      "host": "兔兔隊長",
+      "status": "招募中",
+      "minMembers": 10,
+      "targetAmount": 7200,
+      "contribution": 900,
+      "paymentDeadline": "2026-12-15",
+      "currency": "TWD",
+      "paidAmount": 0,
+      "fulfillment": "周邊商品",
+      "refundRule": "截止日未達最低成團人數與目標金額，依規則建立全額 Demo 退款紀錄",
+      "archived": false
+    },
+    {
+      "id": "G-002",
+      "title": "一起排隊買周邊嗎",
+      "artist": "aespa｜周邊團",
+      "date": "2026-12-06",
+      "location": "高雄巨蛋",
+      "joined": 4,
+      "capacity": 6,
+      "host": "Winter同學",
+      "status": "招募中",
+      "minMembers": 5,
+      "targetAmount": 1800,
+      "contribution": 450,
+      "paymentDeadline": "2026-12-03",
+      "currency": "TWD",
+      "paidAmount": 0,
+      "fulfillment": "周邊商品",
+      "refundRule": "截止日未達最低成團人數與目標金額，依規則建立全額 Demo 退款紀錄",
+      "archived": false
+    }
+  ],
+  "rides": [
+    {
+      "id": "R-001",
+      "title": "台中 ⇄ 台北大巨蛋",
+      "event": "TWICE 演唱會｜12/20",
+      "date": "2026-12-20",
+      "departure": "台中朝馬",
+      "price": 650,
+      "joined": 7,
+      "capacity": 16,
+      "host": "阿星",
+      "status": "招募中",
+      "minMembers": 12,
+      "paymentDeadline": "2026-12-15",
+      "insuranceInfo": "待業者確認；平台未合作、未核保、未承保",
+      "paidAmount": 0
+    },
+    {
+      "id": "R-002",
+      "title": "台南 ⇄ 高雄巨蛋",
+      "event": "aespa 演唱會｜12/06",
+      "date": "2026-12-06",
+      "departure": "台南火車站",
+      "price": 280,
+      "joined": 5,
+      "capacity": 9,
+      "host": "小雲",
+      "status": "招募中",
+      "minMembers": 6,
+      "paymentDeadline": "2026-12-03",
+      "insuranceInfo": "待業者確認；平台未合作、未核保、未承保",
+      "paidAmount": 0
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-DEMO",
+      "title": "限量小卡｜春日夢境 Ver.",
+      "amount": 380,
+      "buyer": "demo@jogangxing.tw",
+      "seller": "月亮收藏家",
+      "status": "已付款（模擬）",
+      "createdAt": "2026-11-29T12:00:00.000Z"
+    }
+  ],
+  "refunds": [],
+  "disputes": [],
+  "ledgerEntries": [],
+  "reviews": []
+}

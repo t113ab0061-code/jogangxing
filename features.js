@@ -116,8 +116,9 @@ module.exports = function addPlatformFeatures(app, { read, write, id, score }) {
     if (!String(order.status).includes('完成')) return res.status(409).json({ error: '請先確認完成交易' });
     if (order.reviewed) return res.status(409).json({ error: '此訂單已提交評價' });
     const rating = Math.max(1, Math.min(5, Number(req.body.rating || 5)));
-    list(db, 'reviews').unshift({ id: id('REV'), orderId: order.id, from: req.demoUser.email, to: order.seller, rating, note: req.body.note || '', createdAt: new Date().toISOString() });
-    const buyer = db.users.find(x => x.email === req.demoUser.email); buyer.credit.review = Math.round((Number(buyer.credit.review || 80) + rating * 20) / 2);
+    list(db, 'reviews').unshift({ id: id('REV'), orderId: order.id, from: req.demoUser.email, to: order.seller, toEmail: order.sellerEmail || '', rating, note: req.body.note || '', createdAt: new Date().toISOString() });
+    const seller = db.users.find(x => x.email === order.sellerEmail) || db.users.find(x => x.name === order.seller);
+    if (seller) seller.credit.review = Math.round((Number(seller.credit.review || 80) + rating * 20) / 2);
     order.reviewed = true; write(db); res.json({ order, rating });
   });
 

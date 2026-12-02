@@ -73,7 +73,7 @@ app.get('/api/state',(req,res)=>{
     orders:admin?d.orders:d.orders.filter(x=>x.buyer===email),
     refunds:admin?d.refunds:d.refunds.filter(x=>x.email===email),
     disputes:admin?d.disputes:d.disputes.filter(x=>x.email===email),
-    reviews:admin?(d.reviews||[]):(d.reviews||[]).filter(x=>x.from===email||x.to===actor?.name),
+    reviews:admin?(d.reviews||[]):(d.reviews||[]).filter(x=>x.from===email||x.to===actor?.name||x.toEmail===email),
     ledgerEntries:admin?(d.ledgerEntries||[]):(d.ledgerEntries||[]).filter(x=>x.member===email),
     groups:d.groups.filter(g=>admin||!g.archived).map(publicProject),rides:d.rides.map(publicProject)
   });
@@ -139,7 +139,7 @@ app.post('/api/rides',(req,res)=>{
 app.post('/api/orders',(req,res)=>{
   const db=read(),card=db.cards.find(x=>x.id===req.body.cardId);
   if(!card||card.status!=='上架中')return res.status(404).json({error:'此商品已下架或不存在'});
-  const item={id:id('ORD'),cardId:card.id,title:card.title,amount:Number(card.price),buyer:req.authUser.email,seller:card.seller,status:'待付款',createdAt:new Date().toISOString()};
+  const item={id:id('ORD'),cardId:card.id,title:card.title,amount:Number(card.price),buyer:req.authUser.email,seller:card.seller,sellerEmail:card.sellerEmail,status:'待付款',createdAt:new Date().toISOString()};
   db.orders.unshift(item);write(db);res.json(item);
 });
 app.post('/api/pay/:id',(req,res)=>{

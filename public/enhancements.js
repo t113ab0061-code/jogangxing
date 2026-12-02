@@ -245,15 +245,43 @@ document.querySelector('#modal').addEventListener('click', event => {
 renderLedger = function() {
   const entries = state[activeTab] || [];
   if (activeTab === 'orders') {
-    $('#ledger-content').innerHTML = entries.length ? entries.map(o => `<div class="order"><div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${new Date(o.createdAt || Date.now()).toLocaleDateString('zh-TW')} · 賣家 ${esc(o.seller)}</small></div><div><b>${money(o.amount)}</b>　<span class="status">${esc(o.status)}</span>${String(o.status).includes('付款')&&!String(o.status).includes('完成')?`<button class="inline-action" onclick="completeOrder('${esc(o.id)}')">確認完成並評價</button>`:''}</div></div>`).join('') : '<div class="empty">這裡還沒有訂單，購買小卡或參加揪團後會顯示紀錄。</div>';
+    $('#ledger-content').innerHTML = entries.length ? entries.map(o => `<div class="order"><div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${new Date(o.createdAt || Date.now()).toLocaleDateString('zh-TW')} · 賣家 ${esc(o.seller)}</small></div><div><b>${money(o.amount)}</b>　<span class="status">${esc(o.status)}</span>${orderReviewAction(o)}</div></div>`).join('') : '<div class="empty">這裡還沒有訂單，購買小卡或參加揪團後會顯示紀錄。</div>';
     return;
   }
   const rows = activeTab === 'projectLedger' ? state.ledgerEntries || [] : entries;
   $('#ledger-content').innerHTML = rows.length ? rows.map(x => `<div class="order"><div><b>${esc(x.title || x.project || x.type || x.orderId || x.reason || x.id)}</b><small>${esc(x.id)} · ${esc(x.note || x.email || '')} · ${new Date(x.createdAt || Date.now()).toLocaleDateString('zh-TW')}</small></div><div>${x.amount!==undefined?`<b>${x.amount<0?'-':''}${money(Math.abs(x.amount))}</b>　`:''}<span class="status">${esc(x.status || (x.projectId?'Demo 帳務紀錄':''))}</span></div></div>`).join('') : '<div class="empty">目前沒有紀錄。</div>';
 };
+function orderReviewAction(order) {
+  const status=String(order.status||'');
+  if (status.includes('付款') && !status.includes('完成')) return `<button class="inline-action" onclick="completeOrder('${esc(order.id)}')">確認完成</button>`;
+  if (status.includes('完成') && !order.reviewed) return `<button class="inline-action" onclick="openReview('${esc(order.id)}')">留下評價</button>`;
+  if (order.reviewed) return '<span class="reviewed-label">✦ 已完成評價</span>';
+  return '';
+}
+let pendingReviewOrderId='', selectedReviewRating=0;
+function openReview(id) {
+  const order=(state.orders||[]).find(item=>item.id===id); if(!order)return;
+  if(order.reviewed){toast('這筆訂單已完成評價');return;}
+  if(!String(order.status||'').includes('完成')){toast('請先確認訂單完成');return;}
+  pendingReviewOrderId=id;selectedReviewRating=0;
+  $('#modal-content').innerHTML=`<div class="eyebrow">STAR REVIEW · 交易評價</div><h2>為這次收藏留下評價</h2><p>訂單：${esc(order.title)} · 賣家：${esc(order.seller)}</p><label>整體體驗（必填）</label><div class="rating-picker" role="group" aria-label="選擇一至五顆星">${[1,2,3,4,5].map(n=>`<button type="button" class="rating-star" aria-label="${n} 星" aria-pressed="false" onclick="selectReviewRating(${n})">★</button>`).join('')}</div><div id="rating-caption" class="rating-caption">請選擇 1 至 5 顆星</div><label for="review-note">評價內容（選填）</label><textarea id="review-note" maxlength="300" placeholder="分享商品狀況、溝通或寄送體驗"></textarea><p class="modal-note">評價將用於 Demo 信用評分，不會產生真實金融交易。</p><div class="review-actions"><button type="button" class="btn outline" onclick="closeModal()">稍後再評價</button><button type="button" class="btn primary" id="submit-review" disabled onclick="submitReview()">送出評價</button></div>`;
+  $('#modal').showModal();
+}
+function selectReviewRating(rating) {
+  selectedReviewRating=Math.max(1,Math.min(5,Number(rating)||0));
+  document.querySelectorAll('.rating-star').forEach((button,index)=>{button.classList.toggle('selected',index<selectedReviewRating);button.setAttribute('aria-pressed',String(index+1===selectedReviewRating));});
+  $('#rating-caption').textContent=`${selectedReviewRating} 顆星 · ${['','不滿意','尚可','普通','滿意','非常滿意'][selectedReviewRating]}`;
+  $('#submit-review').disabled=false;
+}
+async function submitReview() {
+  if(!pendingReviewOrderId||!selectedReviewRating){toast('請先選擇星等');return;}
+  const note=$('#review-note').value.trim();
+  try { await api(`/orders/${pendingReviewOrderId}/review`,{rating:selectedReviewRating,note});pendingReviewOrderId='';$('#modal').close();await load();toast('評價已送出，謝謝你的分享！'); }
+  catch(error){toast(error.message);}
+}
 async function completeOrder(id) {
   if (!confirm('確認交易已完成？這只更新 Demo 訂單與信用分，沒有真實付款或出貨。')) return;
-  try { await api(`/orders/${id}/complete`, {}); await api(`/orders/${id}/review`, {rating:5,note:'Demo 交易評價'}); await load(); toast('交易完成，Demo 評價已加入信用紀錄。'); }
+  try { await api(`/orders/${id}/complete`, {}); await load(); openReview(id); }
   catch(e) { toast(e.message); }
 }
 load().catch(error => toast(error.message));

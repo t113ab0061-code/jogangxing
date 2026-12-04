@@ -1,0 +1,18 @@
+/* Shared form spacing and field grouping for all platform dialogs. */
+.modal-shell{max-height:92vh;overflow-y:auto}
+.modal-shell #modal-content>p:first-of-type{margin:8px 0 14px;line-height:1.75}
+.modal-shell #modal-content>label{display:block;margin:15px 0 7px;line-height:1.5}
+.modal-shell #modal-content>input,.modal-shell #modal-content>select,.modal-shell #modal-content>textarea{display:block;width:100%;margin:0 0 10px;font-family:inherit;font-size:13px;line-height:1.5}
+.modal-shell .form-field{display:flex;flex-direction:column;min-width:0;gap:7px}
+.modal-shell .form-field label{display:block;margin:0;line-height:1.5}
+.modal-shell .form-field input,.modal-shell .form-field select,.modal-shell .form-field textarea{display:block;width:100%;min-width:0;margin:0;font-family:inherit;font-size:13px;line-height:1.5}
+.modal-shell .form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:15px 0}
+.modal-shell .field-hint{margin:8px 0 13px;line-height:1.7}
+.modal-shell .photo-preview{margin:9px 0 13px}
+.modal-shell .modal-note{margin:15px 0;line-height:1.75}
+.modal-shell .submit{margin-top:20px}
+@media(max-width:650px){
+  .modal-shell{max-height:calc(100dvh - 24px);padding:25px 21px}
+  .modal-shell .form-row{grid-template-columns:minmax(0,1fr);gap:14px;margin:14px 0}
+  .modal-shell .form-field input,.modal-shell .form-field select,.modal-shell .form-field textarea,.modal-shell #modal-content>input,.modal-shell #modal-content>select,.modal-shell #modal-content>textarea{font-size:16px}
+}

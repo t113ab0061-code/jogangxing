@@ -60,6 +60,8 @@ app.use('/api',(req,res,next)=>{
 function read(){ if(!fs.existsSync(DB)){fs.mkdirSync(DATA_DIR,{recursive:true});fs.copyFileSync(SEED_DB,DB);}return JSON.parse(fs.readFileSync(DB,'utf8')); }
 function write(db){ fs.writeFileSync(DB,JSON.stringify(db,null,2),'utf8'); }
 function id(prefix){return prefix+'-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,5).toUpperCase()}
+function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
+function isISODate(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(`${value}T00:00:00.000Z`);return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value}
 function score(u){const c=u.credit||{};return Math.max(0,Math.min(100,Math.round((c.completion||0)*.35+(c.review||0)*.25+(c.punctual||0)*.2+(100-(c.disputes||0)*20)*.2)));}
 app.get('/health',(req,res)=>{try{read();res.json({status:'ok'});}catch(e){res.status(500).json({status:'error'});}});
 app.get('/api/state',(req,res)=>{
@@ -191,10 +193,19 @@ app.post('/api/groups',(req,res)=>{
   db.groups.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides',(req,res)=>{
-  const db=read(),{title,event,date,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
-  if(!title||!event||!date||!paymentDeadline||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的共乘條件'});
-  const item={id:id('RIDE'),title,event,date,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
+  const db=read(),{title,event,date,groupDeadline,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
+  if(!title||!event||!isISODate(date)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的出發日、成團截止日（不可早於今天）、付款截止日及車資'});
+  const item={id:id('RIDE'),title,event,date,groupDeadline,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
   db.rides.unshift(item);write(db);res.json(item);
+});
+app.post('/api/rides/:id',(req,res)=>{
+  const db=read(),ride=(db.rides||[]).find(item=>item.id===req.params.id);
+  if(!ride)return res.status(404).json({error:'找不到這筆包車'});
+  if(req.authUser.role!=='admin'&&ride.email!==req.authUser.email)return res.status(403).json({error:'只有包車發起人可以編輯'});
+  const {title,event,date,groupDeadline,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
+  if(!title||!event||!isISODate(date)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的包車資訊與成團截止日（不可早於今天）'});
+  Object.assign(ride,{title,event,date,groupDeadline,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
+  write(db);res.json(ride);
 });
 app.post('/api/orders',(req,res)=>{
   const db=read(),card=db.cards.find(x=>x.id===req.body.cardId);

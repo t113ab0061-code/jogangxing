@@ -234,6 +234,24 @@ load = async function() {
   if (user && !(state.users || []).some(member => member.email === user.email)) { user=null;localStorage.removeItem('jg-user'); }
   render();
 };
+renderAccount = function() {
+  const account=$('#account');
+  if(!user){account.innerHTML='<button class="btn pale" onclick="openAuth()">登入 / 註冊</button>';return;}
+  account.innerHTML=`<button class="user-pill profile-trigger" type="button" onclick="openProfile()">✦ ${esc(user.name)} <small>個人資料⌄</small></button><button class="btn pale" onclick="logout()">登出</button>`;
+};
+function openProfile() {
+  if(!user){openAuth();toast('登入後即可查看個人資料與智慧帳本');return;}
+  const member=(state.users||[]).find(item=>item.email===user.email)||user;
+  $('#modal-content').innerHTML=`<div class="eyebrow">MY STAR PROFILE · 個人資料</div><h2>${esc(member.name||user.name)} 的星星帳號</h2><div class="profile-details"><span>會員 Email</span><b>${esc(member.email||user.email)}</b><span>信用評分</span><b>${Number(member.score??user.score??0)} / 100（Demo）</b><span>身分驗證</span><b>${esc(member.kyc||'未驗證（Demo）')}</b></div><p class="modal-note">個人資料與驗證狀態只供平台 Demo 顯示；KYC 不會收集或核對證件。</p><button type="button" class="btn primary submit profile-ledger-link" onclick="openLedgerFromProfile()">☁ 開啟我的智慧帳本　→</button>`;
+  $('#modal').showModal();
+}
+function openLedgerFromProfile() {
+  $('#modal').close();
+  activeTab='orders';
+  document.querySelectorAll('.ledger-main .tab').forEach((button,index)=>button.classList.toggle('active',index===0));
+  renderLedger();
+  document.querySelector('#ledger').scrollIntoView({behavior:'smooth',block:'start'});
+}
 logout = async function() {
   try { await api('/logout', {}); } catch(e) { /* Expired local Demo session; still clear the browser profile. */ }
   user=null;localStorage.removeItem('jg-user');await load();toast('已登出');

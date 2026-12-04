@@ -26,4 +26,9 @@
 .profile-details{display:grid;grid-template-columns:1fr 1.5fr;gap:11px;padding:16px;margin:15px 0;background:#f9f4f2;border-radius:13px;font-size:11px}
 .profile-details span{color:#90878d}.profile-details b{text-align:right;color:#65545d;overflow-wrap:anywhere}
 .profile-ledger-link{width:100%;justify-content:center}
+.order-categories{display:flex;gap:9px;padding:5px;margin:0 0 14px;border-radius:13px;background:#f8f2f3}
+.order-category{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:#8a7b82;font:600 11px 'Noto Sans TC',sans-serif}
+.order-category span{min-width:20px;padding:3px 6px;border-radius:12px;background:#fff;color:#9f8490;font-size:9px}
+.order-category.active{background:#fff;color:#b65372;box-shadow:0 3px 12px #69404c12}
+.order-category.active span{background:#fff0f4;color:#ac5572}
 @media(max-width:650px){.filter-select-label{width:100%;justify-content:space-between}.filter-select-label select{min-width:0;flex:1}.filter-hint{display:block}.card-detail-art{height:200px}}

@@ -55,10 +55,10 @@ renderEvents = function(type) {
     return `<article class="event-card"><div class="event-top"><div class="event-icon">${isRide ? '🚌' : '✦'}</div><span class="tag">${esc(item.status)}</span></div>
       <h3>${esc(item.title)}</h3><div class="event-sub">${esc(isRide ? item.event : item.artist)}<br>📍 ${esc(isRide ? item.departure : item.location)}　·　📅 ${esc(item.date)}</div>
       <div class="event-meta"><span>${isRide ? '每人車資' : '團主 / 參與分攤'}</span><b>${isRide ? displayMoney(item.price) : esc(item.host || '星星會員')}</b></div>
-      ${!isRide && item.targetAmount ? `<div class="fund-caption">專案目標 ${displayMoney(item.targetAmount)}　·　已記錄 ${displayMoney(item.paidAmount || 0)}</div><div class="progress"><span style="width:${moneyPercent}%"></span></div>` : ''}
+      ${!isRide && item.targetAmount ? `<div class="fund-caption">揪團總金額 ${displayMoney(item.targetAmount)}　·　目前已記錄 ${displayMoney(item.paidAmount || 0)}</div><div class="progress"><span style="width:${moneyPercent}%"></span></div>` : ''}
       <div class="progress people-progress"><span style="width:${peoplePercent}%"></span></div>
       <div class="event-bottom"><small>♡ ${item.joined || 0} / ${item.capacity || '—'} 人　·　${esc(deadline)}</small><div class="event-actions"><button class="btn pale" onclick="join('${type}','${esc(item.id)}')">${isRide ? '保留座位' : '查看條件並加入'} →</button>${canDelete?`<button class="cancel-group" onclick="cancelGroup('${esc(item.id)}')">取消揪團</button>`:''}</div></div>
-      ${isRide ? `<div class="demo-insurance">🛡 乘客險 / 旅平險資訊：${esc(item.insuranceInfo || '由業者提供，尚未合作或投保')} · Demo</div>` : `<div class="demo-insurance">條件：至少 ${Number(item.minMembers || 2)} 人${item.targetAmount ? `、專案款 ${displayMoney(item.targetAmount)}` : ''}　·　${esc(item.refundRule || '未達門檻依規則自動建立 Demo 退款')}</div>`}
+      ${isRide ? `<div class="demo-insurance">🛡 乘客險 / 旅平險資訊：${esc(item.insuranceInfo || '由業者提供，尚未合作或投保')} · Demo</div>` : `<div class="demo-insurance">條件：至少 ${Number(item.minMembers || 2)} 人${item.targetAmount ? `、揪團總金額 ${displayMoney(item.targetAmount)}` : ''}　·　${esc(item.refundRule || '未達門檻依規則自動建立 Demo 退款')}</div>`}
     </article>`;
   }).join('') || '<div class="empty">目前沒有招募中的項目，歡迎發起新揪團。</div>';
 };
@@ -70,8 +70,8 @@ openForm = function(kind) {
   const field = (name,label,type='text',attrs='') => `<label>${label}</label><input name="${name}" type="${type}" ${attrs}>`;
   let html = `<div class="eyebrow">STAR COMMUNITY · DEMO</div><h2>${titles[kind]}</h2>`;
   if (kind === 'group') html += `<p>先寫清楚成團門檻、收款期限及退款規則，團員再依條件參與。</p>
-    ${field('title','專案名稱','text','required placeholder="例：專輯第一批團購"')}${field('artist','藝人 / 商品','text','required')}${field('date','預計活動 / 到貨日','date','required')}${field('paymentDeadline','付款與成團截止日','date','required')}${field('location','取貨 / 集合資訊','text','required')}
-    <div class="form-row">${field('targetAmount','專案目標金額','number','min="1" required')}${field('contribution','建議每人分攤','number','min="1" required')}</div>
+    ${field('title','揪團名稱','text','required placeholder="例：SEVENTEEN 專輯團購"')}${field('artist','藝人 / 商品','text','required')}${field('date','預計活動 / 到貨日','date','required')}${field('paymentDeadline','付款與成團截止日','date','required')}${field('location','取貨 / 集合資訊','text','required')}
+    <div class="form-row">${field('targetAmount','揪團總金額','number','min="1" required')}${field('contribution','每人預計金額','number','min="1" required')}</div>
     <div class="form-row">${field('minMembers','最低成團人數','number','min="2" value="3" required')}${field('capacity','參與人數上限','number','min="2" value="10" required')}</div>
     <div class="form-row"><label>費用幣別</label><select name="currency"><option value="TWD">TWD 新台幣</option><option value="JPY">JPY 日圓（報價參考 Demo）</option><option value="USD">USD 美元（報價參考 Demo）</option></select><label>履約方式</label><select name="fulfillment"><option>國內商品</option><option>海外代購 / 國際運送</option><option>活動應援</option></select></div>
     ${field('extraFees','海外運費 / 追加費用備註（選填）')}${field('refundRule','未達標退款規則','text','value="截止日未達門檻，建立全額 Demo 退款"')}
@@ -97,7 +97,7 @@ async function submitEnhanced(kind) {
   for (const key of ['price','capacity','minMembers','targetAmount','contribution','amount']) if (body[key]) body[key] = Number(body[key]);
   body.seller = body.seller || user.name; body.host = user.name; body.email = user.email;
   try { await api(({card:'/cards',group:'/groups',ride:'/rides',refund:'/refunds',dispute:'/disputes'})[kind], body);
-    $('#modal').close(); await load(); toast('已建立 Demo 紀錄。所有付款、退款及合作保障皆未實際執行。');
+    $('#modal').close(); await load(); toast(kind==='group'?'揪團已發布，列表已更新。付款仍為 Demo 模擬。':'已建立 Demo 紀錄。所有付款、退款及合作保障皆未實際執行。');
   } catch (error) { toast(error.message); }
 }
 submitForm = submitEnhanced;
@@ -163,7 +163,7 @@ join = async function(type, id) {
   const defaultAmount = Math.ceil(Number(group.targetAmount || 0) / Math.max(1, Number(group.minMembers || 1)));
   const suggested = Math.min(Number(group.contribution || defaultAmount), Number(group.targetAmount || 999999));
   const groupMoney = amount => group.currency === 'TWD' || !group.currency ? money(amount) : `${esc(group.currency)} ${Number(amount || 0).toLocaleString()}`;
-  $('#modal-content').innerHTML = `<div class="eyebrow">GROUP PROJECT · DEMO</div><h2>${esc(group.title)}</h2><p>${esc(group.refundRule || '未達成門檻，依預先設定條件建立退款紀錄。')}</p><div class="project-conditions"><span>最低人數</span><b>${Number(group.minMembers || 2)} 人</b><span>專案目標</span><b>${groupMoney(group.targetAmount || 0)}</b><span>目前已記帳</span><b>${groupMoney(group.paidAmount || 0)}</b><span>幣別</span><b>${esc(group.currency || 'TWD')}（匯率不即時）</b><span>截止</span><b>${esc(group.paymentDeadline || '未設定')}</b></div><label>你的分攤金額（Mock）</label><input id="join-amount" type="number" min="1" value="${suggested}" required><p class="modal-note">按下加入只會建立本機 Mock 付款及帳本資料，不會扣款或交由第三方信託。</p><button class="btn primary submit" type="button" onclick="contribute('${esc(id)}')">加入並記錄 Mock 分攤</button>`;
+  $('#modal-content').innerHTML = `<div class="eyebrow">GROUP PROJECT · DEMO</div><h2>${esc(group.title)}</h2><p>${esc(group.refundRule || '未達成門檻，依預先設定條件建立退款紀錄。')}</p><div class="project-conditions"><span>最低人數</span><b>${Number(group.minMembers || 2)} 人</b><span>揪團總金額</span><b>${groupMoney(group.targetAmount || 0)}</b><span>目前已記錄金額</span><b>${groupMoney(group.paidAmount || 0)}</b><span>幣別</span><b>${esc(group.currency || 'TWD')}（匯率不即時）</b><span>截止</span><b>${esc(group.paymentDeadline || '未設定')}</b></div><label>你的預計分攤金額（Mock）</label><input id="join-amount" type="number" min="1" value="${suggested}" required><p class="modal-note">按下加入只會建立本機 Mock 付款及帳本資料，不會扣款或交由第三方信託。</p><button class="btn primary submit" type="button" onclick="contribute('${esc(id)}')">加入並記錄 Mock 分攤</button>`;
   $('#modal').showModal();
 };
 
@@ -198,13 +198,25 @@ renderCredit = function() {
   $('#risk').textContent = '✦ AI 風險預警：' + (risk.length ? risk.join('、') + '。請依平台流程補充資料或留意交易。' : '目前未命中規則；此為可解釋的 Demo 規則引擎。');
 };
 
-// Add the project ledger view to the existing ledger tabs.
-const tabsEl = document.querySelector('.tabs');
-if (tabsEl && !document.querySelector('#project-ledger-tab')) tabsEl.insertAdjacentHTML('beforeend','<button class="tab" id="project-ledger-tab" onclick="showTabEnhanced(this)">專案帳本</button>');
-showTabEnhanced = function(button) { document.querySelectorAll('.tab').forEach(el => el.classList.remove('active')); button.classList.add('active'); renderProjectLedger(); };
-function renderProjectLedger() {
-  const entries = state.ledgerEntries || [];
-  $('#ledger-content').innerHTML = entries.length ? entries.map(row => { const amount = row.currency && row.currency !== 'TWD' ? `${esc(row.currency)} ${Math.abs(row.amount || 0).toLocaleString()}` : money(Math.abs(row.amount || 0)); return `<div class="order"><div><b>${esc(row.project)} · ${esc(row.type)}</b><small>${esc(row.member || row.note)} · ${new Date(row.createdAt).toLocaleDateString('zh-TW')}</small></div><span class="status">${row.amount < 0 ? '-' : ''}${amount}</span></div>`; }).join('') : '<div class="empty">專案分攤及履約階段會記錄在這裡。</div>';
+// Orders and project ledger entries share one order-management tab, grouped by transaction type.
+let orderCategory='cards';
+function setOrderCategory(category) { orderCategory=category; renderLedger(); }
+function getProjectLedgerEntries(category) {
+  const groupIds=new Set((state.groups||[]).map(project=>project.id));
+  const rideIds=new Set((state.rides||[]).map(project=>project.id));
+  return (state.ledgerEntries||[]).filter(row=>{
+    const id=String(row.projectId||''),type=String(row.type||'');
+    const isGroup=groupIds.has(id)||id.startsWith('GROUP-')||type.includes('揪團')||type.includes('團員分攤');
+    const isRide=rideIds.has(id)||id.startsWith('RIDE-')||type.includes('共乘');
+    return category==='groups'?isGroup:category==='rides'?isRide:false;
+  }).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));
+}
+function renderProjectOrderRow(row,category) {
+  const projects=category==='groups'?(state.groups||[]):(state.rides||[]);
+  const project=projects.find(item=>item.id===row.projectId);
+  const amount=row.currency&&row.currency!=='TWD'?`${esc(row.currency)} ${Math.abs(Number(row.amount||0)).toLocaleString()}`:money(Math.abs(Number(row.amount||0)));
+  const date=row.createdAt?new Date(row.createdAt).toLocaleDateString('zh-TW'):'日期未記錄';
+  return `<div class="order"><div><b>${esc(row.project||project?.title||row.type||'專案交易')}</b><small>${esc(row.id)} · ${esc(row.type||'Demo 紀錄')} · ${date}${row.note?` · ${esc(row.note)}`:''}</small></div><div><b>${Number(row.amount||0)<0?'-':''}${amount}</b><span class="status">${esc(project?.status||'Demo 帳務紀錄')}</span></div></div>`;
 }
 
 renderAdmin = function() {
@@ -214,7 +226,7 @@ renderAdmin = function() {
   const groups = state.groups || [], pendingUsers = (state.users || []).filter(x => !String(x.kyc).includes('完成'));
   $('#admin-content').innerHTML = `<div class="metric-grid" id="metric-grid"><div class="metric"><small>註冊會員</small><b>${state.users.length}</b></div><div class="metric"><small>進行中揪團</small><b>${groups.filter(g=>!String(g.status).includes('完成')&&!String(g.status).includes('退款')).length}</b></div><div class="metric"><small>模擬訂單</small><b>${state.orders.length}</b></div><div class="metric"><small>待處理案件</small><b>${cases.filter(x=>!String(x.status).includes('已處理')).length}</b></div></div>
     <div class="admin-block"><h3>待處理申訴與退款</h3><table class="admin-table"><thead><tr><th>案件</th><th>訂單 / 原因</th><th>會員</th><th>證據</th><th>狀態 / 操作</th></tr></thead><tbody>${cases.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.reason||x.orderId)}</td><td>${esc(x.email)}</td><td>${x.evidence?`<a target="_blank" rel="noreferrer" href="${esc(x.evidence)}">查看證據</a>`:'未附連結'}</td><td>${esc(x.status)} ${!String(x.status).includes('已處理')?`<button onclick="resolveCase('${x.kind}','${esc(x.id)}')">標記完成</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5">目前沒有申訴或退款案件。</td></tr>'}</tbody></table></div>
-    <div class="admin-block"><h3>團購專案與分階段履約</h3><table class="admin-table"><thead><tr><th>專案</th><th>門檻 / 已收分攤</th><th>履約階段</th><th>狀態 / 操作</th></tr></thead><tbody>${groups.map(g=>`<tr><td>${esc(g.title)}</td><td>${g.joined||0}/${g.minMembers||2} 人 · ${money(g.paidAmount||0)}/${money(g.targetAmount||0)}</td><td>${(g.milestoneHistory||[]).map(x=>esc(x.phase)).join(' → ')||'尚未開始'}</td><td>${esc(g.status)} ${String(g.status).startsWith('達標')||String(g.status).startsWith('履約進度')?`<button onclick="advanceProject('${esc(g.id)}')">記錄下一階段</button>`:''} ${!g.archived?`<button onclick="cancelGroup('${esc(g.id)}')">取消揪團</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4">目前沒有專案。</td></tr>'}</tbody></table></div>
+    <div class="admin-block"><h3>揪團管理與分階段履約</h3><table class="admin-table"><thead><tr><th>揪團名稱</th><th>人數門檻 / 已收分攤</th><th>履約階段</th><th>狀態 / 操作</th></tr></thead><tbody>${groups.map(g=>`<tr><td>${esc(g.title)}</td><td>${g.joined||0}/${g.minMembers||2} 人 · ${money(g.paidAmount||0)}/${money(g.targetAmount||0)}</td><td>${(g.milestoneHistory||[]).map(x=>esc(x.phase)).join(' → ')||'尚未開始'}</td><td>${esc(g.status)} ${String(g.status).startsWith('達標')||String(g.status).startsWith('履約進度')?`<button onclick="advanceProject('${esc(g.id)}')">記錄下一階段</button>`:''} ${!g.archived?`<button onclick="cancelGroup('${esc(g.id)}')">取消揪團</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4">目前沒有揪團。</td></tr>'}</tbody></table></div>
     <div class="admin-block"><h3>Demo 會員驗證狀態</h3><table class="admin-table"><thead><tr><th>會員</th><th>Email</th><th>驗證狀態</th><th>操作</th></tr></thead><tbody>${pendingUsers.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${esc(m.kyc)}</td><td><button onclick="adminVerify('${esc(m.id)}')">標記 Demo 已審核</button></td></tr>`).join('')||'<tr><td colspan="4">所有 Demo 帳號已完成模擬驗證。</td></tr>'}</tbody></table></div>
     <div class="admin-block"><h3>營運指標與收益規劃</h3><div id="admin-revenue" class="partner-grid">載入指標中…</div></div>`;
   api('/admin/metrics').then(m => {
@@ -263,11 +275,16 @@ document.querySelector('#modal').addEventListener('click', event => {
 renderLedger = function() {
   const entries = state[activeTab] || [];
   if (activeTab === 'orders') {
-    $('#ledger-content').innerHTML = entries.length ? entries.map(o => `<div class="order"><div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${new Date(o.createdAt || Date.now()).toLocaleDateString('zh-TW')} · 賣家 ${esc(o.seller)}</small></div><div><b>${money(o.amount)}</b>　<span class="status">${esc(o.status)}</span>${orderReviewAction(o)}</div></div>`).join('') : '<div class="empty">這裡還沒有訂單，購買小卡或參加揪團後會顯示紀錄。</div>';
+    const groupEntries=getProjectLedgerEntries('groups'),rideEntries=getProjectLedgerEntries('rides');
+    const counts={cards:entries.length,groups:groupEntries.length,rides:rideEntries.length};
+    const categories=[['cards','小卡'],['groups','揪團'],['rides','包車']];
+    let rows=[];
+    if(orderCategory==='cards') rows=entries.map(o=>`<div class="order"><div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${new Date(o.createdAt || Date.now()).toLocaleDateString('zh-TW')} · 賣家 ${esc(o.seller)}</small></div><div><b>${money(o.amount)}</b>　<span class="status">${esc(o.status)}</span>${orderReviewAction(o)}</div></div>`);
+    else { const categoryEntries=orderCategory==='groups'?groupEntries:rideEntries; rows=categoryEntries.map(row=>renderProjectOrderRow(row,orderCategory)); }
+    $('#ledger-content').innerHTML=`<div class="order-categories" role="tablist" aria-label="訂單類別">${categories.map(([key,label])=>`<button type="button" role="tab" aria-selected="${orderCategory===key}" class="order-category${orderCategory===key?' active':''}" onclick="setOrderCategory('${key}')">${label}<span>${counts[key]}</span></button>`).join('')}</div>${rows.length?rows.join(''):`<div class="empty">${orderCategory==='cards'?'小卡訂單會整理在這裡。':orderCategory==='groups'?'揪團分攤與履約帳務會整理在這裡。':'包車共乘車資紀錄會整理在這裡。'}</div>`}`;
     return;
   }
-  const rows = activeTab === 'projectLedger' ? state.ledgerEntries || [] : entries;
-  $('#ledger-content').innerHTML = rows.length ? rows.map(x => `<div class="order"><div><b>${esc(x.title || x.project || x.type || x.orderId || x.reason || x.id)}</b><small>${esc(x.id)} · ${esc(x.note || x.email || '')} · ${new Date(x.createdAt || Date.now()).toLocaleDateString('zh-TW')}</small></div><div>${x.amount!==undefined?`<b>${x.amount<0?'-':''}${money(Math.abs(x.amount))}</b>　`:''}<span class="status">${esc(x.status || (x.projectId?'Demo 帳務紀錄':''))}</span></div></div>`).join('') : '<div class="empty">目前沒有紀錄。</div>';
+  $('#ledger-content').innerHTML = entries.length ? entries.map(x => `<div class="order"><div><b>${esc(x.title || x.project || x.type || x.orderId || x.reason || x.id)}</b><small>${esc(x.id)} · ${esc(x.note || x.email || '')} · ${new Date(x.createdAt || Date.now()).toLocaleDateString('zh-TW')}</small></div><div>${x.amount!==undefined?`<b>${x.amount<0?'-':''}${money(Math.abs(x.amount))}</b>　`:''}<span class="status">${esc(x.status || (x.projectId?'Demo 帳務紀錄':''))}</span></div></div>`).join('') : '<div class="empty">目前沒有紀錄。</div>';
 };
 function orderReviewAction(order) {
   const status=String(order.status||'');

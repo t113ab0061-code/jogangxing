@@ -8,7 +8,7 @@ const PRODUCTION = process.env.NODE_ENV === 'production';
 const DATA_DIR = process.env.JOGANG_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 const DB = path.join(DATA_DIR, 'db.json');
 const SEED_DB = path.join(__dirname, 'data-seed.json');
-app.use(express.json({limit:'2.5mb'}));
+app.use(express.json({limit:'10mb'}));
 app.disable('x-powered-by');
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');if(PRODUCTION)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');next();});
 app.use(express.static(path.join(__dirname, 'public')));
@@ -107,21 +107,26 @@ app.post('/api/register',(req,res)=>{
   db.users.push(u);write(db);attempt.count++;registrationAttempts.set(key,attempt);setSession(res,u);res.json({user:{...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)}});
 });
 app.post('/api/cards',(req,res)=>{
-  const db=read(),{title,artist,price,condition,emoji,evidence,imageData}=req.body;
+  const db=read(),{title,artist,price,condition,evidence}=req.body;
   if(!title||!artist||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的商品資訊與價格'});
-  let imageUrl;
-  if(imageData){
-    const match=String(imageData).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-    if(!match)return res.status(400).json({error:'照片格式請使用 JPG、PNG 或 WebP'});
-    const bytes=Buffer.from(match[2],'base64');
-    if(!bytes.length||bytes.length>1500*1024)return res.status(413).json({error:'照片壓縮後需小於 1.5 MB'});
+  const imageDatas=req.body.imageDatas;
+  if(!Array.isArray(imageDatas)||imageDatas.length<1)return res.status(400).json({error:'至少新增一張小卡照片才能上架'});
+  if(imageDatas.length>10)return res.status(400).json({error:'每張小卡最多可上傳 10 張照片'});
+  let totalBytes=0;
+  let prepared;
+  try { prepared=imageDatas.map(data=>{
+    const match=String(data).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if(!match)throw Object.assign(new Error('照片格式請使用 JPG、PNG 或 WebP'),{status:400});
+    const bytes=Buffer.from(match[2],'base64');totalBytes+=bytes.length;
+    if(!bytes.length||bytes.length>450*1024)throw Object.assign(new Error('每張照片壓縮後需小於 450 KB'),{status:413});
     const valid=match[1]==='jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
-    if(!valid)return res.status(400).json({error:'無法辨識此圖片檔案'});
-    const folder=path.join(DATA_DIR,'uploads','cards');fs.mkdirSync(folder,{recursive:true});
-    const extension=match[1]==='jpeg'?'jpg':match[1],filename=`${id('IMG')}.${extension}`;
-    fs.writeFileSync(path.join(folder,filename),bytes);imageUrl=`/uploads/cards/${filename}`;
-  }
-  const item={id:id('CARD'),title,artist,price:Number(price),condition,emoji,evidence,imageUrl,seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
+    if(!valid)throw Object.assign(new Error('無法辨識此圖片檔案'),{status:400});
+    return {bytes,mime:match[1],extension:match[1]==='jpeg'?'jpg':match[1]};
+  }); } catch(error) { return res.status(error.status||400).json({error:error.message||'照片資料無法處理'}); }
+  if(totalBytes>4500*1024)return res.status(413).json({error:'照片總容量需小於 4.5 MB，請減少張數或改選較小的照片'});
+  const folder=path.join(DATA_DIR,'uploads','cards');fs.mkdirSync(folder,{recursive:true});
+  const imageUrls=prepared.map(image=>{const filename=`${id('IMG')}.${image.extension}`;fs.writeFileSync(path.join(folder,filename),image.bytes);return `/uploads/cards/${filename}`;});
+  const item={id:id('CARD'),title,artist,price:Number(price),condition,evidence,imageUrls,imageUrl:imageUrls[0],seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
   db.cards.unshift(item);write(db);res.json(item);
 });
 app.post('/api/groups',(req,res)=>{

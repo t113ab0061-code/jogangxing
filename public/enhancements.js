@@ -12,7 +12,9 @@ authForm = function(mode) {
 };
 
 const originalRenderEvents = renderEvents;
-let pendingCardImage = null;
+let pendingCardImages = [];
+const cardPhotoIndexes = {};
+let previewCardId = '';
 const CARD_ARTIST_GROUPS = {
   '韓國男團': ['BTS 防彈少年團','SEVENTEEN','Stray Kids','ENHYPEN','TXT TOMORROW X TOGETHER','NCT 127','NCT DREAM','WayV 威神V','EXO','SHINee','SUPER JUNIOR','BIGBANG','GOT7','ATEEZ','TREASURE','ZEROBASEONE ZB1','RIIZE','BOYNEXTDOOR','TWS','THE BOYZ','MONSTA X','ASTRO','BTOB','2PM','WINNER','iKON','P1Harmony','Xdinary Heroes','DAY6','&TEAM','CORTIS','KickFlip','CLOSE YOUR EYES','ALPHA DRIVE ONE'],
   '韓國女團': ['BLACKPINK','TWICE','Red Velvet','aespa','IVE','LE SSERAFIM','NewJeans','ITZY','(G)I-DLE i-dle','NMIXX','STAYC','BABYMONSTER','KISS OF LIFE','ILLIT','KATSEYE','OH MY GIRL','MAMAMOO','少女時代 Girls Generation','2NE1','Apink','fromis_9','Kep1er','tripleS','FIFTY FIFTY','Hearts2Hearts','MEOVV','izna','KiiiKiii','RESCENE','SAY MY NAME'],
@@ -33,14 +35,31 @@ function renderCardArtistFilter() {
   if (select.value !== current) cardFilter = select.value;
 }
 filterCards = function(artist) { cardFilter = artist || '全部'; const select=$('#card-artist-filter'); if(select)select.value=cardFilter; renderCards(); };
+function cardPhotos(card) { return Array.isArray(card.imageUrls)&&card.imageUrls.length?card.imageUrls:(card.imageUrl?[card.imageUrl]:[]); }
+function renderCardGallery(card,detail=false) {
+  const photos=cardPhotos(card),index=photos.length?((cardPhotoIndexes[card.id]||0)%photos.length):0;
+  const frameClass=detail?'card-detail-art card-gallery':'card-art card-gallery';
+  const image=photos.length?`<img src="${esc(photos[index])}" alt="${esc(card.title)} 的小卡照片 ${index+1}" loading="lazy">`:esc(card.emoji||'🌟');
+  const controls=photos.length>1?`<button type="button" class="gallery-arrow previous" aria-label="上一張照片" onclick="event.stopPropagation();changeCardPhoto('${esc(card.id)}',-1)">‹</button><span class="gallery-count">${index+1} / ${photos.length}</span><button type="button" class="gallery-arrow next" aria-label="下一張照片" onclick="event.stopPropagation();changeCardPhoto('${esc(card.id)}',1)">›</button>`:'';
+  return `<div class="${frameClass}">${image}${controls}</div>`;
+}
+function changeCardPhoto(id,step) {
+  const card=(state.cards||[]).find(item=>item.id===id);if(!card)return;
+  const count=cardPhotos(card).length;if(count<2)return;
+  cardPhotoIndexes[id]=((cardPhotoIndexes[id]||0)+step+count)%count;
+  renderCards();
+  const detail=$('#modal-content').querySelector('.card-detail-art');
+  if(previewCardId===id&&detail)detail.outerHTML=renderCardGallery(card,true);
+}
 renderCards = function() {
   renderCardArtistFilter();
   const arr = state.cards || [];
-  $('#cards').innerHTML = arr.filter(c => cardFilter === '全部' || c.artist === cardFilter).map(c => `<article class="card"><button type="button" class="card-art card-preview-trigger" onclick="viewCard('${esc(c.id)}')" aria-label="預覽${esc(c.title)}">${c.imageUrl ? `<img src="${esc(c.imageUrl)}" alt="${esc(c.title)} 的小卡照片" loading="lazy">` : esc(c.emoji || '🌟')}<span class="preview-badge">查看預覽 ↗</span></button><div class="card-body"><span class="tag">${esc(c.artist)}</span><h3><button type="button" class="card-title-link" onclick="viewCard('${esc(c.id)}')">${esc(c.title)}</button></h3><div class="sub">${esc(c.condition || '收藏好物')} · 賣家 ${esc(c.seller)}</div><div class="seller-trust"><b>✦ ${Number(c.demoTrustScore || 0)} Demo 信用分</b><span>★ ${Number(c.demoRating || 0).toFixed(1)} 模擬評價</span><small>${esc(c.demoKyc || 'Demo 驗證狀態未知')}</small></div><div class="card-foot"><span class="price"><small>NT$</small> ${Number(c.price).toLocaleString()}</span><button class="buy" onclick="viewCard('${esc(c.id)}')">查看小卡　→</button></div></div></article>`).join('') || '<div class="empty">目前沒有符合的小卡。</div>';
+  $('#cards').innerHTML = arr.filter(c => cardFilter === '全部' || c.artist === cardFilter).map(c => `<article class="card"><div class="card-preview-wrap" onclick="viewCard('${esc(c.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();viewCard('${esc(c.id)}')}">${renderCardGallery(c)}<span class="preview-badge">查看預覽 ↗</span></div><div class="card-body"><span class="tag">${esc(c.artist)}</span><h3><button type="button" class="card-title-link" onclick="viewCard('${esc(c.id)}')">${esc(c.title)}</button></h3><div class="sub">${esc(c.condition || '收藏好物')} · 賣家 ${esc(c.seller)}</div><div class="seller-trust"><b>✦ ${Number(c.demoTrustScore || 0)} Demo 信用分</b><span>★ ${Number(c.demoRating || 0).toFixed(1)} 模擬評價</span><small>${esc(c.demoKyc || 'Demo 驗證狀態未知')}</small></div><div class="card-foot"><span class="price"><small>NT$</small> ${Number(c.price).toLocaleString()}</span><button class="buy" onclick="viewCard('${esc(c.id)}')">查看小卡　→</button></div></div></article>`).join('') || '<div class="empty">目前沒有符合的小卡。</div>';
 };
 function viewCard(id) {
   const card=(state.cards||[]).find(item=>item.id===id); if(!card)return;
-  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div><div class="card-detail-art">${card.imageUrl?`<img src="${esc(card.imageUrl)}" alt="${esc(card.title)} 的小卡照片">`:esc(card.emoji||'🌟')}</div><span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${Number(card.price).toLocaleString()}</div><div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b></div>${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}<p class="modal-note">這是商品預覽，尚未建立訂單。按下方按鈕後才會進入訂單確認；付款僅為 Mock 模擬，不會實際扣款。</p><button type="button" class="btn primary submit" onclick="buyCard('${esc(card.id)}')">想收藏，再建立 Demo 訂單</button>`;
+  previewCardId=id;
+  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div>${renderCardGallery(card,true)}<span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${Number(card.price).toLocaleString()}</div><div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b></div>${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}<p class="modal-note">這是商品預覽，尚未建立訂單。按下方按鈕後才會進入訂單確認；付款僅為 Mock 模擬，不會實際扣款。</p><button type="button" class="btn primary submit" onclick="buyCard('${esc(card.id)}')">想收藏，再建立 Demo 訂單</button>`;
   $('#modal').showModal();
 }
 renderEvents = function(type) {
@@ -65,7 +84,7 @@ renderEvents = function(type) {
 
 openForm = function(kind) {
   if (!user) { openAuth(); toast('請先登入再繼續'); return; }
-  pendingCardImage = null;
+  pendingCardImages = [];
   const titles = { card: '上架一張小卡', group: '發起團購 / 揪團專案', ride: '發起演唱會包車共乘', refund: '申請退款', dispute: '提出交易申訴' };
   const field = (name,label,type='text',attrs='') => `<label>${label}</label><input name="${name}" type="${type}" ${attrs}>`;
   let html = `<div class="eyebrow">STAR COMMUNITY · DEMO</div><h2>${titles[kind]}</h2>`;
@@ -81,7 +100,7 @@ openForm = function(kind) {
     <div class="form-row">${field('price','每人車資（NT$）','number','min="1" required')}${field('minMembers','最低成團人數','number','min="2" value="8" required')}</div>
     ${field('capacity','座位數','number','min="2" value="20" required')}${field('insuranceInfo','乘客險 / 旅平險資訊','text','placeholder="業者、保單或洽詢資訊；未確認請填待確認" value="待業者確認，平台尚未串接"')}
     <p class="modal-note">Demo 座位分攤不是真實付款；車行、乘客險及旅平險均未實際合作或承保。</p>`;
-  else if (kind === 'card') html += `${field('title','小卡名稱','text','required')}${field('artist','藝人 / 團體（可輸入關鍵字搜尋，也可自行輸入）','text','list="card-artist-options" required placeholder="例如：SEVENTEEN、五月天"')}<datalist id="card-artist-options">${CARD_ARTISTS.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><p class="field-hint">已整理韓國男團、女團、日團、華語團體與國際團體；找不到時可直接輸入。</p>${field('price','價格（NT$）','number','min="1" required')}${field('condition','商品狀況','text','required')}${field('emoji','卡片圖示（無照片時顯示）','text','value="🌟"')}<label for="card-photo">小卡照片（選填）</label><input id="card-photo" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleCardPhoto(this)"><div id="card-photo-preview" class="photo-preview" aria-live="polite"><span>選取 JPG、PNG 或 WebP 照片即可預覽。</span></div>${field('evidence','商品照片 / 開箱影片連結（選填）','url')}`;
+  else if (kind === 'card') html += `${field('title','小卡名稱','text','required')}${field('artist','藝人 / 團體（可輸入關鍵字搜尋，也可自行輸入）','text','list="card-artist-options" required placeholder="例如：SEVENTEEN、五月天"')}<datalist id="card-artist-options">${CARD_ARTISTS.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><p class="field-hint">已整理韓國男團、女團、日團、華語團體與國際團體；找不到時可直接輸入。</p>${field('price','價格（NT$）','number','min="1" required')}${field('condition','商品狀況','text','required')}<label for="card-photo">小卡照片（必填，可一次選多張，最多 10 張）</label><input id="card-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required onchange="handleCardPhotos(this)"><div id="card-photo-preview" class="photo-preview" aria-live="polite"><span>請至少選擇一張小卡照片。</span></div>${field('evidence','商品補充資訊連結（選填）','url')}`;
   else if (kind === 'refund') html += `<p>依事先公開的成團或交易條件建立退款申請紀錄。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('amount','退款金額（NT$）','number','min="1" required')}${field('reason','退款原因','text','required')}<p class="modal-note">退款只新增 Demo 紀錄，不會向支付業者提出請款。</p>`;
   else html += `<p>可提供商品照片、開箱影片或付款等交易紀錄，協助管理員依據資料處理。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('reason','申訴說明','text','required')}${field('evidence','照片 / 影片 / 交易紀錄連結（選填）','url')}<p class="modal-note">請勿在公開連結放置身分證字號、地址或其他敏感資料。</p>`;
   html += `<button type="button" class="btn primary submit" onclick="submitEnhanced('${kind}')">${kind === 'dispute' ? '送出申訴' : kind === 'refund' ? '送出退款申請' : '建立 Demo 紀錄'}</button>`;
@@ -92,7 +111,8 @@ async function submitEnhanced(kind) {
   const body = Object.fromEntries([...$('#modal-content').querySelectorAll('input,select')].map(el => [el.name, el.value]));
   if (kind === 'card') {
     if (!body.title?.trim() || !body.artist?.trim() || !Number.isFinite(Number(body.price)) || Number(body.price) < 1 || !body.condition?.trim()) { toast('請填寫小卡名稱、團體、有效價格與商品狀況'); return; }
-    body.imageData = pendingCardImage;
+    if (!pendingCardImages.length) { toast('小卡照片為必填，請至少新增一張'); return; }
+    body.imageDatas = pendingCardImages;
   }
   for (const key of ['price','capacity','minMembers','targetAmount','contribution','amount']) if (body[key]) body[key] = Number(body[key]);
   body.seller = body.seller || user.name; body.host = user.name; body.email = user.email;
@@ -114,39 +134,44 @@ buyCard = async function(id) {
   } catch(error) { toast(error.message); }
 };
 
-async function handleCardPhoto(input) {
-  const file = input.files && input.files[0];
-  pendingCardImage = null;
+async function handleCardPhotos(input) {
+  const files = [...(input.files || [])];
+  pendingCardImages = [];
   const preview = $('#card-photo-preview');
-  if (!file || !preview) return;
-  if (!['image/jpeg','image/png','image/webp'].includes(file.type)) { input.value = ''; preview.innerHTML = '<span>請選擇 JPG、PNG 或 WebP 圖片。</span>'; toast('照片格式不支援'); return; }
-  if (file.size > 10 * 1024 * 1024) { input.value = ''; preview.innerHTML = '<span>原始照片請小於 10 MB。</span>'; toast('照片太大，請選擇 10 MB 以下的照片'); return; }
-  const localUrl = URL.createObjectURL(file);
+  if (!preview || !files.length) return;
+  if (files.length > 10) { input.value = ''; preview.innerHTML = '<span>一次最多選擇 10 張照片。</span>'; toast('每張小卡最多可上傳 10 張照片'); return; }
   try {
-    const image = new Image();
-    image.src = localUrl;
-    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
-    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    let data = '';
-    for (const quality of [0.82, 0.72, 0.62, 0.52]) {
-      data = canvas.toDataURL('image/jpeg', quality);
-      if (data.length <= 1900000) break;
+    for (const file of files) {
+      if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw Error('請選擇 JPG、PNG 或 WebP 圖片。');
+      if (file.size > 10 * 1024 * 1024) throw Error('單張原始照片請小於 10 MB。');
+      const localUrl=URL.createObjectURL(file);
+      try {
+        const image=new Image();image.src=localUrl;
+        await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
+        const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight));
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+        const context=canvas.getContext('2d');context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+        let data='';
+        for(const quality of [0.82,0.72,0.62,0.52,0.42]){data=canvas.toDataURL('image/jpeg',quality);if(data.length<=600000)break;}
+        if(data.length>600000)throw Error('照片壓縮後仍太大，請改選較小的圖片。');
+        pendingCardImages.push(data);
+      } finally { URL.revokeObjectURL(localUrl); }
     }
-    if (data.length > 1900000) throw Error('照片壓縮後仍太大，請改選較小的圖片。');
-    pendingCardImage = data;
-    preview.innerHTML = `<img src="${data}" alt="小卡照片預覽"><button type="button" class="remove-photo" onclick="clearCardPhoto()">移除照片</button><span>照片已準備好，送出後會加入商品。</span>`;
+    renderPendingCardPhotos();
   } catch (error) {
-    input.value = '';
+    input.value = '';pendingCardImages=[];
     preview.innerHTML = `<span>${esc(error.message || '無法讀取這張圖片，請換一張再試。')}</span>`;
     toast(error.message || '無法讀取圖片');
-  } finally { URL.revokeObjectURL(localUrl); }
+  }
 }
+function renderPendingCardPhotos(){
+  const preview=$('#card-photo-preview');if(!preview)return;
+  preview.innerHTML=pendingCardImages.length?`${pendingCardImages.map((data,index)=>`<div class="pending-photo"><img src="${data}" alt="小卡照片 ${index+1} 預覽"><button type="button" class="remove-photo" aria-label="移除第 ${index+1} 張照片" onclick="removePendingCardPhoto(${index})">移除</button></div>`).join('')}<span class="photo-count-note">已選 ${pendingCardImages.length} / 10 張；上架後可逐張切換瀏覽。</span>`:'<span>請至少選擇一張小卡照片。</span>';
+}
+function removePendingCardPhoto(index){pendingCardImages.splice(index,1);renderPendingCardPhotos();}
 function clearCardPhoto() {
-  pendingCardImage = null;
+  pendingCardImages = [];
   const input = $('#card-photo'); if (input) input.value = '';
   const preview = $('#card-photo-preview'); if (preview) preview.innerHTML = '<span>選取 JPG、PNG 或 WebP 照片即可預覽。</span>';
 }

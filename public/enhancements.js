@@ -12,6 +12,7 @@ authForm = function(mode) {
 };
 
 const originalRenderEvents = renderEvents;
+const rideDateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value||'')) ? value.replace(/-/g,'/') : String(value||'');
 let pendingCardImages = [];
 const cardPhotoIndexes = {};
 let previewCardId = '';
@@ -74,13 +75,18 @@ renderEvents = function(type) {
     const deadline = isRide
       ? `成團截止 ${esc(item.groupDeadline || '未設定')} · 付款截止 ${esc(item.paymentDeadline || '未設定')}`
       : `成團截止 ${esc(item.groupDeadline || item.paymentDeadline || '未設定')} · 付款截止 ${esc(item.paymentDeadline || '未設定')}`;
-    const schedule = isRide ? `📅 ${esc(item.date)}` : `📦 ${item.deliveryDays?`預計 ${Number(item.deliveryDays)} 天出貨／到貨`:item.date?`預計到貨 ${esc(item.date)}`:'出貨時間待團主確認'}`;
+    const schedule = isRide ? `📅 ${esc(rideDateLabel(item.date))}${item.departureTime?`　🕒 ${esc(item.departureTime)}`:''}` : `📦 ${item.deliveryDays?`預計 ${Number(item.deliveryDays)} 天出貨／到貨`:item.date?`預計到貨 ${esc(item.date)}`:'出貨時間待團主確認'}`;
+    const rideRoute = isRide
+      ? item.boardingLocation && item.arrivalLocation && (!item.stopLocation || item.stopTime)
+        ? `${esc(item.boardingLocation)}${item.stopLocation?` → ${esc(item.stopLocation)}${item.stopTime?`（預計停靠 ${esc(item.stopTime)}）`:''}`:''} → ${esc(item.arrivalLocation)}`
+        : esc(item.departure || item.title || '')
+      : '';
     return `<article class="event-card"><div class="event-top"><div class="event-icon">${isRide ? '🚌' : '✦'}</div><span class="tag">${esc(item.status)}</span></div>
-      <h3>${esc(item.title)}</h3><div class="event-sub">${esc(isRide ? item.event : item.artist)}<br>📍 ${esc(isRide ? item.departure : item.location)}　·　${schedule}</div>
+      <h3>${esc(item.title)}</h3><div class="event-sub">${esc(isRide ? item.event : item.artist)}<br>${isRide?`<span class="ride-route-summary">📍 ${rideRoute}</span><br>`:`📍 ${esc(item.location)}　·　`}${schedule}</div>
       <div class="event-meta"><span>${isRide ? '每人車資' : '團主 / 參與分攤'}</span><b>${isRide ? displayMoney(item.price) : esc(item.host || '星星會員')}</b></div>
       ${!isRide && item.targetAmount ? `<div class="fund-caption">揪團總金額 ${displayMoney(item.targetAmount)}　·　目前已記錄 ${displayMoney(item.paidAmount || 0)}</div><div class="progress"><span style="width:${moneyPercent}%"></span></div>` : ''}
       <div class="progress people-progress"><span style="width:${peoplePercent}%"></span></div>
-      <div class="event-bottom"><small>♡ ${item.joined || 0} / ${item.capacity || '—'} 人　·　${esc(deadline)}</small><div class="event-actions">${canEditRide?`<button class="cancel-group" onclick="openForm('ride','${esc(item.id)}')">編輯包車</button>`:''}<button class="btn pale" onclick="join('${type}','${esc(item.id)}')">${isRide ? '保留座位' : '查看條件並加入'} →</button>${canDelete?`<button class="cancel-group" onclick="cancelGroup('${esc(item.id)}')">取消揪團</button>`:''}</div></div>
+      <div class="event-bottom"><small>♡ ${item.joined || 0} / ${item.capacity || '—'} 人　·　${esc(deadline)}</small><div class="event-actions">${canEditRide?`<button class="cancel-group" onclick="openForm('ride','${esc(item.id)}')">編輯包車</button>`:''}<button class="btn pale" onclick="join('${type}','${esc(item.id)}')">${isRide ? '查看包車資訊' : '查看條件並加入'} →</button>${canDelete?`<button class="cancel-group" onclick="cancelGroup('${esc(item.id)}')">取消揪團</button>`:''}</div></div>
       ${isRide ? `<div class="demo-insurance">🛡 乘客險 / 旅平險資訊：${esc(item.insuranceInfo || '由業者提供，尚未合作或投保')} · Demo</div>` : `<div class="demo-insurance">付款：${esc(item.paymentMethod||'方式待確認')}　·　取貨／運送：${esc(item.shippingMethod||item.fulfillment||'方式待確認')}<br>條件：至少 ${Number(item.minMembers || 2)} 人${item.targetAmount ? `、揪團總金額 ${displayMoney(item.targetAmount)}` : ''}　·　${esc(item.refundRule || '未達門檻依規則自動建立 Demo 退款')}</div>`}
     </article>`;
   }).join('') || '<div class="empty">目前沒有招募中的項目，歡迎發起新揪團。</div>';
@@ -104,8 +110,10 @@ openForm = function(kind, rideId = '') {
     <div class="form-row"><div class="form-field"><label for="paymentMethod">付款方式（Mock）</label><select id="paymentMethod" name="paymentMethod"><option>匯款 / 轉帳（Mock）</option><option>貨到付款（Mock）</option><option>全家取貨付款（Mock）</option><option>7-ELEVEN 取貨付款（Mock）</option><option>賣貨便取貨付款（Mock）</option><option>面交付款（Mock）</option></select></div><div class="form-field"><label for="shippingMethod">出貨／取貨方式</label><select id="shippingMethod" name="shippingMethod"><option>全家店到店</option><option>7-ELEVEN 店到店</option><option>賣貨便</option><option>郵局／宅配</option><option>面交取貨</option><option>電子商品／活動，不需出貨</option></select></div></div>
     ${field('extraFees','海外運費 / 追加費用備註（選填）')}${field('refundRule','未達標退款規則','text','','截止日未達門檻，建立全額 Demo 退款')}
     <p class="modal-note">付款方式只供揪團資訊展示，平台不會連接超商、賣貨便或物流服務；所有付款仍是 Mock 模擬，不會實際扣款。</p>`;
-  else if (kind === 'ride') html += `<p>設定成團截止及付款期限，讓成員清楚看到包車條件及保障資訊。</p>
-    ${field('title','包車路線','text','required placeholder="例：台中 ⇄ 台北大巨蛋"',editingRide?.title||'')}${field('event','演唱會 / 場次','text','required',editingRide?.event||'')}${field('date','出發日期','date',`min="${today}" required`,editingRide?.date||'')}${field('groupDeadline','成團截止日','date',`min="${today}" required`,editingRide?.groupDeadline||'')}${field('paymentDeadline','付款截止日','date',`min="${today}" required`,editingRide?.paymentDeadline||'')}${field('departure','上車地點','text','required',editingRide?.departure||'')}
+  else if (kind === 'ride') html += `<p>分別設定出發、停靠及下車位置；不需中途停靠時，停靠欄位可留空。</p>
+    ${field('title','包車名稱 / 路線簡稱','text','required placeholder="例：台中到高雄演唱會包車"',editingRide?.title||'')}${field('event','演唱會 / 場次','text','required',editingRide?.event||'')}${field('boardingLocation','上車地點','text','required placeholder="例：台北車站東三門"',editingRide?.boardingLocation||editingRide?.departure||'')}${field('departureTime','出發時間','time','required',editingRide?.departureTime||'')}${field('date','出發日期','date',`min="${today}" required`,editingRide?.date||'')}${field('groupDeadline','成團截止日','date',`min="${today}" required`,editingRide?.groupDeadline||'')}${field('paymentDeadline','付款截止日','date',`min="${today}" required`,editingRide?.paymentDeadline||'')}${field('stopLocation','停靠地點（選填）','text','placeholder="例如：台中朝馬站；沒有停靠可留空" oninput="updateRideStopFields()"',editingRide?.stopLocation||'')}
+    <div class="form-field ride-stop-time-field" id="ride-stop-time-field" ${editingRide?.stopLocation?'':'hidden'}><label for="stopTime">預計停靠時間</label><input id="stopTime" name="stopTime" type="time" ${editingRide?.stopLocation?'required':''} value="${esc(editingRide?.stopTime||'')}"></div>
+    ${field('arrivalLocation','下車地點','text','required placeholder="例：高雄巨蛋"',editingRide?.arrivalLocation||'')}
     <div class="form-row">${field('price','每人車資（NT$）','number','min="1" required',editingRide?.price??'')}${field('minMembers','最低成團人數','number','min="2" required',editingRide?.minMembers??8)}</div>
     ${field('capacity','座位數','number','min="2" required',editingRide?.capacity??20)}${field('insuranceInfo','乘客險 / 旅平險資訊','text','placeholder="業者、保單或洽詢資訊；未確認請填待確認"',editingRide?.insuranceInfo||'待業者確認，平台尚未串接')}
     <p class="modal-note">Demo 座位分攤不是真實付款；車行、乘客險及旅平險均未實際合作或承保。</p>`;
@@ -114,7 +122,17 @@ openForm = function(kind, rideId = '') {
   else html += `<p>可提供商品照片、開箱影片或付款等交易紀錄，協助管理員依據資料處理。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('reason','申訴說明','text','required')}${field('evidence','照片 / 影片 / 交易紀錄連結（選填）','url')}<p class="modal-note">請勿在公開連結放置身分證字號、地址或其他敏感資料。</p>`;
   html += `<button type="button" class="btn primary submit" onclick="submitEnhanced('${kind}'${editingRide ? `,'${esc(editingRide.id)}'` : ''})">${editingRide ? '儲存包車修改' : kind === 'dispute' ? '送出申訴' : kind === 'refund' ? '送出退款申請' : '建立 Demo 紀錄'}</button>`;
   $('#modal').showModal(); $('#modal-content').innerHTML = html;
+  if (kind === 'ride') updateRideStopFields();
 };
+
+function updateRideStopFields() {
+  const stop = document.querySelector('#stopLocation'), time = document.querySelector('#stopTime'), wrapper = document.querySelector('#ride-stop-time-field');
+  if (!stop || !time || !wrapper) return;
+  const hasStop = Boolean(stop.value.trim());
+  wrapper.hidden = !hasStop;
+  time.required = hasStop;
+  if (!hasStop) time.value = '';
+}
 
 async function submitEnhanced(kind, rideId = '') {
   const body = Object.fromEntries([...$('#modal-content').querySelectorAll('input,select')].map(el => [el.name, el.value]));
@@ -189,8 +207,12 @@ join = async function(type, id) {
   if (!user) { openAuth(); toast('請先登入再繼續'); return; }
   if (type === 'rides') {
     const ride = state.rides.find(x => x.id === id); if (!ride) return;
-    if (!confirm(`保留「${ride.title}」一個座位？\n成團截止日：${ride.groupDeadline || '未設定'}\n付款截止日：${ride.paymentDeadline || '未設定'}\nDemo 車資 ${money(ride.price)}，不會扣款。車行與保險尚未實際合作。`)) return;
-    try { await api(`/rides/${id}/reserve`, {}); await load(); toast('座位已建立 Mock 紀錄，沒有真實扣款。'); } catch(e) { toast(e.message); }
+    const structuredRoute=Boolean(ride.boardingLocation&&ride.arrivalLocation&&(!ride.stopLocation||ride.stopTime));
+    const route=structuredRoute
+      ? `<div class="ride-route-info"><div class="ride-route-point"><small>上車地點</small><b>${esc(ride.boardingLocation)}</b></div>${ride.stopLocation?`<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>停靠地點</small><b>${esc(ride.stopLocation)}</b><small>預計停靠時間 ${esc(ride.stopTime)}</small></div>`:''}<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>下車地點</small><b>${esc(ride.arrivalLocation)}</b></div></div>`
+      : `<div class="ride-route-info"><div class="ride-route-point"><small>既有路線</small><b>${esc(ride.title)}</b>${ride.departure?`<small>上車地點 ${esc(ride.departure)}</small>`:''}</div></div>`;
+    $('#modal-content').innerHTML=`<div class="eyebrow">RIDE DETAILS · DEMO</div><h2>${esc(ride.title)}</h2><p>${esc(ride.event)}</p>${route}<div class="ride-schedule-info"><span>出發日期</span><b>${esc(rideDateLabel(ride.date))}</b>${ride.departureTime?`<span>出發時間</span><b>${esc(ride.departureTime)}</b>`:''}${ride.groupDeadline?`<span>成團截止日</span><b>${esc(rideDateLabel(ride.groupDeadline))}</b>`:''}${ride.paymentDeadline?`<span>付款截止日</span><b>${esc(rideDateLabel(ride.paymentDeadline))}</b>`:''}<span>每人車資（Mock）</span><b>${money(ride.price)}</b><span>座位</span><b>${Number(ride.joined||0)} / ${Number(ride.capacity||0)} 人</b></div><p class="modal-note">保留座位只會建立 Demo 紀錄，不會扣款；車行與保險尚未實際合作。</p><button type="button" class="btn primary submit" onclick="reserveRide('${esc(ride.id)}')">保留座位（Demo）</button>`;
+    $('#modal').showModal();
     return;
   }
   const group = state.groups.find(x => x.id === id); if (!group) return;
@@ -201,6 +223,11 @@ join = async function(type, id) {
   $('#modal-content').innerHTML = `<div class="eyebrow">GROUP PROJECT · DEMO</div><h2>${esc(group.title)}</h2><p>${esc(group.refundRule || '未達成門檻，依預先設定條件建立退款紀錄。')}</p><div class="project-conditions"><span>最低人數</span><b>${Number(group.minMembers || 2)} 人</b><span>揪團總金額</span><b>${groupMoney(group.targetAmount || 0)}</b><span>目前已記錄金額</span><b>${groupMoney(group.paidAmount || 0)}</b><span>預計出貨／到貨</span><b>${delivery}</b><span>成團截止日</span><b>${esc(group.groupDeadline||group.paymentDeadline||'未設定')}</b><span>付款截止日</span><b>${esc(group.paymentDeadline||'未設定')}</b><span>付款方式</span><b>${esc(group.paymentMethod||'方式待確認')}</b><span>取貨／運送</span><b>${esc(group.shippingMethod||group.fulfillment||'方式待確認')}</b><span>幣別</span><b>${esc(group.currency || 'TWD')}（匯率不即時）</b></div><label>你的預計分攤金額（Mock）</label><input id="join-amount" type="number" min="1" value="${suggested}" required><p class="modal-note">按下加入只會建立本機 Mock 付款及帳本資料；平台不會串接付款、超商或物流服務，也不會扣款。</p><button class="btn primary submit" type="button" onclick="contribute('${esc(id)}')">加入並記錄 Mock 分攤</button>`;
   $('#modal').showModal();
 };
+
+async function reserveRide(id) {
+  try { await api(`/rides/${encodeURIComponent(id)}/reserve`, {}); $('#modal').close(); await load(); toast('座位已建立 Mock 紀錄，沒有真實扣款。'); }
+  catch(e) { toast(e.message); }
+}
 
 async function contribute(id) {
   try { await api(`/groups/${id}/contribute`, { amount: Number($('#join-amount').value) }); $('#modal').close(); await load(); toast('分攤已記入專案 Demo 帳本，沒有真實扣款。'); }

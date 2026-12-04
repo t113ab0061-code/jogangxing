@@ -4,6 +4,7 @@
 .modal-shell #modal-content>label{display:block;margin:15px 0 7px;line-height:1.5}
 .modal-shell #modal-content>input,.modal-shell #modal-content>select,.modal-shell #modal-content>textarea{display:block;width:100%;margin:0 0 10px;font-family:inherit;font-size:13px;line-height:1.5}
 .modal-shell .form-field{display:flex;flex-direction:column;min-width:0;gap:7px}
+.modal-shell .form-field[hidden]{display:none!important}
 .modal-shell .form-field label{display:block;margin:0;line-height:1.5}
 .modal-shell .form-field input,.modal-shell .form-field select,.modal-shell .form-field textarea{display:block;width:100%;min-width:0;margin:0;font-family:inherit;font-size:13px;line-height:1.5}
 .modal-shell .form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:15px 0}
@@ -11,6 +12,13 @@
 .modal-shell .photo-preview{margin:9px 0 13px}
 .modal-shell .modal-note{margin:15px 0;line-height:1.75}
 .modal-shell .submit{margin-top:20px}
+.ride-route-summary{display:inline-block;margin:5px 0 2px;color:#a65070;font-weight:700;overflow-wrap:anywhere}
+.ride-route-info{display:grid;justify-items:center;gap:7px;margin:15px 0;padding:15px;background:linear-gradient(145deg,#fff5f7,#f1f8fb);border:1px solid #f0e3e8;border-radius:14px}
+.ride-route-point{display:grid;gap:4px;width:100%;text-align:center}
+.ride-route-point small{font-size:10px;color:#92858d}.ride-route-point b{font-size:13px;color:#57474f;overflow-wrap:anywhere}
+.ride-route-arrow{color:#d27694;font-size:16px;line-height:1}
+.ride-schedule-info{display:grid;grid-template-columns:minmax(100px,.75fr) 1fr;gap:9px 14px;padding:13px 14px;background:#fff;border:1px solid #f0e9e6;border-radius:12px;font-size:11px}
+.ride-schedule-info span{color:#90878d}.ride-schedule-info b{text-align:right;color:#62565d}
 @media(max-width:650px){
   .modal-shell{max-height:calc(100dvh - 24px);padding:25px 21px}
   .modal-shell .form-row{grid-template-columns:minmax(0,1fr);gap:14px;margin:14px 0}

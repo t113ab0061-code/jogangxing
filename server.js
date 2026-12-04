@@ -62,6 +62,7 @@ function write(db){ fs.writeFileSync(DB,JSON.stringify(db,null,2),'utf8'); }
 function id(prefix){return prefix+'-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,5).toUpperCase()}
 function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 function isISODate(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(`${value}T00:00:00.000Z`);return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value}
+function isClockTime(value){return typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)}
 function score(u){const c=u.credit||{};return Math.max(0,Math.min(100,Math.round((c.completion||0)*.35+(c.review||0)*.25+(c.punctual||0)*.2+(100-(c.disputes||0)*20)*.2)));}
 app.get('/health',(req,res)=>{try{read();res.json({status:'ok'});}catch(e){res.status(500).json({status:'error'});}});
 app.get('/api/state',(req,res)=>{
@@ -193,18 +194,22 @@ app.post('/api/groups',(req,res)=>{
   db.groups.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides',(req,res)=>{
-  const db=read(),{title,event,date,groupDeadline,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
-  if(!title||!event||!isISODate(date)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的出發日、成團截止日（不可早於今天）、付款截止日及車資'});
-  const item={id:id('RIDE'),title,event,date,groupDeadline,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
+  const db=read(),{title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
+  const rideTitle=String(title||'').trim(),rideEvent=String(event||'').trim();
+  const boarding=String(boardingLocation||departure||'').trim(),stop=String(stopLocation||'').trim(),destination=String(arrivalLocation||'').trim();
+  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||(stop&&!isClockTime(stopTime)))return res.status(400).json({error:'請提供有效的上下車地點、出發日期與時間、成團截止日及車資；有停靠地點時也需填預計停靠時間'});
+  const item={id:id('RIDE'),title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stopLocation:stop,stopTime:stop?stopTime:'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
   db.rides.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides/:id',(req,res)=>{
   const db=read(),ride=(db.rides||[]).find(item=>item.id===req.params.id);
   if(!ride)return res.status(404).json({error:'找不到這筆包車'});
   if(req.authUser.role!=='admin'&&ride.email!==req.authUser.email)return res.status(403).json({error:'只有包車發起人可以編輯'});
-  const {title,event,date,groupDeadline,paymentDeadline,departure,price,minMembers,capacity,insuranceInfo}=req.body;
-  if(!title||!event||!isISODate(date)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的包車資訊與成團截止日（不可早於今天）'});
-  Object.assign(ride,{title,event,date,groupDeadline,paymentDeadline,departure,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
+  const {title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
+  const rideTitle=String(title||'').trim(),rideEvent=String(event||'').trim();
+  const boarding=String(boardingLocation||departure||'').trim(),stop=String(stopLocation||'').trim(),destination=String(arrivalLocation||'').trim();
+  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2||(stop&&!isClockTime(stopTime)))return res.status(400).json({error:'請提供有效的包車地點與時間；有停靠地點時也需填預計停靠時間，成團截止日不可早於今天'});
+  Object.assign(ride,{title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stopLocation:stop,stopTime:stop?stopTime:'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
   write(db);res.json(ride);
 });
 app.post('/api/orders',(req,res)=>{

@@ -64,12 +64,19 @@ function score(u){const c=u.credit||{};return Math.max(0,Math.min(100,Math.round
 app.get('/health',(req,res)=>{try{read();res.json({status:'ok'});}catch(e){res.status(500).json({status:'error'});}});
 app.get('/api/state',(req,res)=>{
   const d=read(),actor=req.authUser,email=actor?.email,admin=actor?.role==='admin';
+  const {conversations,...visibleDb}=d;
   const publicProject=x=>{
     if(admin)return x;
     const {contributions,reservations,email,hostEmail,...safe}=x;
     return {...safe,isOwner:Boolean(actor&&(email===actor.email||hostEmail===actor.email))};
   };
-  res.json({...d,
+  res.json({...visibleDb,
+    cards:(d.cards||[]).map(({sellerEmail,...card})=>{
+      const legacyMatches=sellerEmail?[]:(d.users||[]).filter(member=>member.name===card.seller);
+      const chatSellerEmail=sellerEmail||(legacyMatches.length===1?legacyMatches[0].email:'');
+      const chatSeller=(d.users||[]).some(member=>member.email===chatSellerEmail);
+      return {...card,isMine:Boolean(actor&&chatSellerEmail===actor.email),canChat:Boolean(chatSeller&&actor?.email!==chatSellerEmail)};
+    }),
     users:(admin?d.users:actor?[actor]:[]).map(u=>({...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)})),
     orders:admin?d.orders:d.orders.filter(x=>x.buyer===email),
     refunds:admin?d.refunds:d.refunds.filter(x=>x.email===email),
@@ -129,6 +136,53 @@ app.post('/api/cards',(req,res)=>{
   const imageUrls=prepared.map(image=>{const filename=`${id('IMG')}.${image.extension}`;fs.writeFileSync(path.join(folder,filename),image.bytes);return `/uploads/cards/${filename}`;});
   const item={id:id('CARD'),title,artist,price:Number(price),condition,evidence,imageUrls,imageUrl:imageUrls[0],seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
   db.cards.unshift(item);write(db);res.json(item);
+});
+function chatMember(conversation,email){return email===conversation.buyerEmail||email===conversation.sellerEmail;}
+function chatProductSnapshot(card){return {cardId:card.id,title:card.title,price:Number(card.price||0),imageUrls:Array.isArray(card.imageUrls)&&card.imageUrls.length?card.imageUrls:(card.imageUrl?[card.imageUrl]:[])};}
+function publicChatMessage(message,email){return {id:message.id,senderName:message.senderName,text:message.text,createdAt:message.createdAt,isMine:message.senderEmail===email};}
+app.get('/api/chats',(req,res)=>{
+  const db=read(),email=req.authUser.email;
+  const conversations=(db.conversations||[]).filter(item=>chatMember(item,email)).sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).map(item=>({
+    id:item.id,product:item.product,otherName:email===item.buyerEmail?item.sellerName:item.buyerName,
+    lastMessage:item.lastMessage||'',lastMessageAt:item.lastMessageAt||item.updatedAt||item.createdAt,
+    unreadCount:email===item.buyerEmail?Number(item.unreadBuyer||0):Number(item.unreadSeller||0)
+  }));
+  res.json({conversations,unreadTotal:conversations.reduce((total,item)=>total+item.unreadCount,0)});
+});
+app.post('/api/chats/open',(req,res)=>{
+  const db=read(),email=req.authUser.email,card=(db.cards||[]).find(item=>item.id===String(req.body.cardId||''));
+  if(!card||card.status!=='上架中')return res.status(404).json({error:'此小卡目前無法洽詢'});
+  let sellerEmail=card.sellerEmail;
+  if(!sellerEmail){const matches=(db.users||[]).filter(member=>member.name===card.seller);if(matches.length===1)sellerEmail=matches[0].email;}
+  const seller=(db.users||[]).find(member=>member.email===sellerEmail);
+  if(!seller)return res.status(409).json({error:'這筆刊登尚未連結可用會員帳號，暫時無法站內聊聊'});
+  if(sellerEmail===email)return res.status(409).json({error:'這是你刊登的小卡，無法與自己建立對話'});
+  db.conversations=db.conversations||[];
+  let conversation=db.conversations.find(item=>item.cardId===card.id&&item.buyerEmail===email&&item.sellerEmail===sellerEmail);
+  if(!conversation){
+    conversation={id:id('CHAT'),cardId:card.id,buyerEmail:email,sellerEmail,buyerName:req.authUser.name,sellerName:seller.name,product:chatProductSnapshot(card),messages:[],unreadBuyer:0,unreadSeller:0,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+    db.conversations.unshift(conversation);write(db);
+  }
+  res.json({id:conversation.id});
+});
+app.get('/api/chats/:id',(req,res)=>{
+  const db=read(),email=req.authUser.email,conversation=(db.conversations||[]).find(item=>item.id===req.params.id);
+  if(!conversation||!chatMember(conversation,email))return res.status(404).json({error:'找不到此對話'});
+  const isBuyer=email===conversation.buyerEmail,unreadKey=isBuyer?'unreadBuyer':'unreadSeller';
+  if(Number(conversation[unreadKey]||0)>0){conversation[unreadKey]=0;write(db);}
+  res.json({id:conversation.id,product:conversation.product,otherName:isBuyer?conversation.sellerName:conversation.buyerName,messages:(conversation.messages||[]).map(message=>publicChatMessage(message,email))});
+});
+app.post('/api/chats/:id/messages',(req,res)=>{
+  const db=read(),email=req.authUser.email,conversation=(db.conversations||[]).find(item=>item.id===req.params.id);
+  if(!conversation||!chatMember(conversation,email))return res.status(404).json({error:'找不到此對話'});
+  const text=String(req.body.text||'').trim();
+  if(!text)return res.status(400).json({error:'訊息不能空白'});
+  if(text.length>2000)return res.status(413).json({error:'訊息最多 2000 個字'});
+  const isBuyer=email===conversation.buyerEmail,member=(db.users||[]).find(item=>item.email===email);
+  const message={id:id('MSG'),senderEmail:email,senderName:member?.name||req.authUser.name,text,createdAt:new Date().toISOString()};
+  conversation.messages=conversation.messages||[];conversation.messages.push(message);conversation.lastMessage=text;conversation.lastMessageAt=message.createdAt;conversation.updatedAt=message.createdAt;
+  const unreadKey=isBuyer?'unreadSeller':'unreadBuyer';conversation[unreadKey]=Number(conversation[unreadKey]||0)+1;
+  write(db);res.json({message:publicChatMessage(message,email)});
 });
 app.post('/api/groups',(req,res)=>{
   const db=read(),{title,artist,deliveryDays,groupDeadline,paymentDeadline,location,targetAmount,contribution,minMembers,capacity,currency,fulfillment,paymentMethod,shippingMethod,extraFees,refundRule}=req.body;

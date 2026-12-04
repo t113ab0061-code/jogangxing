@@ -59,7 +59,7 @@ renderCards = function() {
 function viewCard(id) {
   const card=(state.cards||[]).find(item=>item.id===id); if(!card)return;
   previewCardId=id;
-  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div>${renderCardGallery(card,true)}<span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${Number(card.price).toLocaleString()}</div><div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b></div>${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}<p class="modal-note">這是商品預覽，尚未建立訂單。按下方按鈕後才會進入訂單確認；付款僅為 Mock 模擬，不會實際扣款。</p><button type="button" class="btn primary submit" onclick="buyCard('${esc(card.id)}')">想收藏，再建立 Demo 訂單</button>`;
+  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div>${renderCardGallery(card,true)}<span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${Number(card.price).toLocaleString()}</div><div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b></div>${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}${card.isMine?'<p class="modal-note">這是你刊登的小卡。</p>':card.canChat?`<button type="button" class="btn outline chat-action" onclick="startCardChat('${esc(card.id)}')">💬 我想了解，跟賣家聊聊</button>`:'<p class="modal-note">此示範商品尚未設定可登入的賣家帳號，目前無法使用聊聊。</p>'}<p class="modal-note">這是商品預覽，尚未建立訂單。按下方按鈕後才會進入訂單確認；付款僅為 Mock 模擬，不會實際扣款。</p><button type="button" class="btn primary submit" onclick="buyCard('${esc(card.id)}')">想收藏，再建立 Demo 訂單</button>`;
   $('#modal').showModal();
 }
 renderEvents = function(type) {
@@ -284,7 +284,7 @@ renderAccount = function() {
 function openProfile() {
   if(!user){openAuth();toast('登入後即可查看個人資料與智慧帳本');return;}
   const member=(state.users||[]).find(item=>item.email===user.email)||user;
-  $('#modal-content').innerHTML=`<div class="eyebrow">MY STAR PROFILE · 個人資料</div><h2>${esc(member.name||user.name)} 的星星帳號</h2><div class="profile-details"><span>會員 Email</span><b>${esc(member.email||user.email)}</b><span>信用評分</span><b>${Number(member.score??user.score??0)} / 100（Demo）</b><span>身分驗證</span><b>${esc(member.kyc||'未驗證（Demo）')}</b></div><p class="modal-note">個人資料與驗證狀態只供平台 Demo 顯示；KYC 不會收集或核對證件。</p><button type="button" class="btn primary submit profile-ledger-link" onclick="openLedgerFromProfile()">☁ 開啟我的智慧帳本　→</button>`;
+  $('#modal-content').innerHTML=`<div class="eyebrow">MY STAR PROFILE · 個人資料</div><h2>${esc(member.name||user.name)} 的星星帳號</h2><div class="profile-details"><span>會員 Email</span><b>${esc(member.email||user.email)}</b><span>信用評分</span><b>${Number(member.score??user.score??0)} / 100（Demo）</b><span>身分驗證</span><b>${esc(member.kyc||'未驗證（Demo）')}</b></div><p class="modal-note">個人資料與驗證狀態只供平台 Demo 顯示；KYC 不會收集或核對證件。</p><button type="button" class="btn outline profile-chat-link" onclick="openChats()">💬 開啟我的聊聊</button><button type="button" class="btn primary submit profile-ledger-link" onclick="openLedgerFromProfile()">☁ 開啟我的智慧帳本　→</button>`;
   $('#modal').showModal();
 }
 function openLedgerFromProfile() {

@@ -1,13 +1,22 @@
 /* Shared form spacing and field grouping for all platform dialogs. */
 .modal-shell{max-height:92vh;overflow-y:auto}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row){display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
 .modal-shell #modal-content>p:first-of-type{margin:8px 0 14px;line-height:1.75}
 .modal-shell #modal-content>label{display:block;margin:15px 0 7px;line-height:1.5}
 .modal-shell #modal-content>input,.modal-shell #modal-content>select,.modal-shell #modal-content>textarea{display:block;width:100%;margin:0 0 10px;font-family:inherit;font-size:13px;line-height:1.5}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>label{margin:0;align-self:end;line-height:1.55}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>input,.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>select,.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>textarea{margin:0}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>p{margin:0;line-height:1.75}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>.modal-note{margin:0;padding:12px 13px}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>.field-hint{margin:0;line-height:1.7}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>.photo-preview{margin:0}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>.submit{margin-top:8px}
 .modal-shell .form-field{display:flex;flex-direction:column;min-width:0;gap:7px}
 .modal-shell .form-field[hidden]{display:none!important}
 .modal-shell .form-field label{display:block;margin:0;line-height:1.5}
 .modal-shell .form-field input,.modal-shell .form-field select,.modal-shell .form-field textarea{display:block;width:100%;min-width:0;margin:0;font-family:inherit;font-size:13px;line-height:1.5}
 .modal-shell .form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:15px 0}
+.modal-shell #modal-content:has(>label,>.form-field,>.form-row)>.form-row{margin:0}
 .modal-shell .field-hint{margin:8px 0 13px;line-height:1.7}
 .modal-shell .photo-preview{margin:9px 0 13px}
 .modal-shell .modal-note{margin:15px 0;line-height:1.75}

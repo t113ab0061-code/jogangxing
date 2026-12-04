@@ -70,14 +70,17 @@ renderEvents = function(type) {
     const canDelete = !isRide && user && (user.role === 'admin' || item.isOwner || item.email === user.email || item.hostEmail === user.email);
     const ccy = item.currency || 'TWD';
     const displayMoney = amount => ccy === 'TWD' ? money(amount) : `${ccy} ${Number(amount || 0).toLocaleString()}`;
-    const deadline = item.paymentDeadline ? `付款截止 ${esc(item.paymentDeadline)}` : '依團主公告的期限為準';
+    const deadline = isRide
+      ? (item.paymentDeadline ? `付款截止 ${esc(item.paymentDeadline)}` : '依團主公告的期限為準')
+      : `成團截止 ${esc(item.groupDeadline || item.paymentDeadline || '未設定')} · 付款截止 ${esc(item.paymentDeadline || '未設定')}`;
+    const schedule = isRide ? `📅 ${esc(item.date)}` : `📦 ${item.deliveryDays?`預計 ${Number(item.deliveryDays)} 天出貨／到貨`:item.date?`預計到貨 ${esc(item.date)}`:'出貨時間待團主確認'}`;
     return `<article class="event-card"><div class="event-top"><div class="event-icon">${isRide ? '🚌' : '✦'}</div><span class="tag">${esc(item.status)}</span></div>
-      <h3>${esc(item.title)}</h3><div class="event-sub">${esc(isRide ? item.event : item.artist)}<br>📍 ${esc(isRide ? item.departure : item.location)}　·　📅 ${esc(item.date)}</div>
+      <h3>${esc(item.title)}</h3><div class="event-sub">${esc(isRide ? item.event : item.artist)}<br>📍 ${esc(isRide ? item.departure : item.location)}　·　${schedule}</div>
       <div class="event-meta"><span>${isRide ? '每人車資' : '團主 / 參與分攤'}</span><b>${isRide ? displayMoney(item.price) : esc(item.host || '星星會員')}</b></div>
       ${!isRide && item.targetAmount ? `<div class="fund-caption">揪團總金額 ${displayMoney(item.targetAmount)}　·　目前已記錄 ${displayMoney(item.paidAmount || 0)}</div><div class="progress"><span style="width:${moneyPercent}%"></span></div>` : ''}
       <div class="progress people-progress"><span style="width:${peoplePercent}%"></span></div>
       <div class="event-bottom"><small>♡ ${item.joined || 0} / ${item.capacity || '—'} 人　·　${esc(deadline)}</small><div class="event-actions"><button class="btn pale" onclick="join('${type}','${esc(item.id)}')">${isRide ? '保留座位' : '查看條件並加入'} →</button>${canDelete?`<button class="cancel-group" onclick="cancelGroup('${esc(item.id)}')">取消揪團</button>`:''}</div></div>
-      ${isRide ? `<div class="demo-insurance">🛡 乘客險 / 旅平險資訊：${esc(item.insuranceInfo || '由業者提供，尚未合作或投保')} · Demo</div>` : `<div class="demo-insurance">條件：至少 ${Number(item.minMembers || 2)} 人${item.targetAmount ? `、揪團總金額 ${displayMoney(item.targetAmount)}` : ''}　·　${esc(item.refundRule || '未達門檻依規則自動建立 Demo 退款')}</div>`}
+      ${isRide ? `<div class="demo-insurance">🛡 乘客險 / 旅平險資訊：${esc(item.insuranceInfo || '由業者提供，尚未合作或投保')} · Demo</div>` : `<div class="demo-insurance">付款：${esc(item.paymentMethod||'方式待確認')}　·　取貨／運送：${esc(item.shippingMethod||item.fulfillment||'方式待確認')}<br>條件：至少 ${Number(item.minMembers || 2)} 人${item.targetAmount ? `、揪團總金額 ${displayMoney(item.targetAmount)}` : ''}　·　${esc(item.refundRule || '未達門檻依規則自動建立 Demo 退款')}</div>`}
     </article>`;
   }).join('') || '<div class="empty">目前沒有招募中的項目，歡迎發起新揪團。</div>';
 };
@@ -88,13 +91,14 @@ openForm = function(kind) {
   const titles = { card: '上架一張小卡', group: '發起團購 / 揪團專案', ride: '發起演唱會包車共乘', refund: '申請退款', dispute: '提出交易申訴' };
   const field = (name,label,type='text',attrs='') => `<label>${label}</label><input name="${name}" type="${type}" ${attrs}>`;
   let html = `<div class="eyebrow">STAR COMMUNITY · DEMO</div><h2>${titles[kind]}</h2>`;
-  if (kind === 'group') html += `<p>先寫清楚成團門檻、收款期限及退款規則，團員再依條件參與。</p>
-    ${field('title','揪團名稱','text','required placeholder="例：SEVENTEEN 專輯團購"')}${field('artist','藝人 / 商品','text','required')}${field('date','預計活動 / 到貨日','date','required')}${field('paymentDeadline','付款與成團截止日','date','required')}${field('location','取貨 / 集合資訊','text','required')}
+  if (kind === 'group') html += `<p>分別設定招募截止與付款截止，並填寫預計出貨時間及取貨方式。</p>
+    ${field('title','揪團名稱','text','required placeholder="例：SEVENTEEN 專輯團購"')}${field('artist','藝人 / 商品','text','required')}${field('deliveryDays','預計幾天出貨或到貨','number','min="1" value="7" required placeholder="例如：7"')}${field('groupDeadline','成團截止日','date','required')}${field('paymentDeadline','付款截止日','date','required')}${field('location','取貨 / 集合資訊','text','required')}
     <div class="form-row">${field('targetAmount','揪團總金額','number','min="1" required')}${field('contribution','每人預計金額','number','min="1" required')}</div>
     <div class="form-row">${field('minMembers','最低成團人數','number','min="2" value="3" required')}${field('capacity','參與人數上限','number','min="2" value="10" required')}</div>
     <div class="form-row"><label>費用幣別</label><select name="currency"><option value="TWD">TWD 新台幣</option><option value="JPY">JPY 日圓（報價參考 Demo）</option><option value="USD">USD 美元（報價參考 Demo）</option></select><label>履約方式</label><select name="fulfillment"><option>國內商品</option><option>海外代購 / 國際運送</option><option>活動應援</option></select></div>
+    <div class="form-row"><label>付款方式（Mock）</label><select name="paymentMethod"><option>匯款 / 轉帳（Mock）</option><option>貨到付款（Mock）</option><option>全家取貨付款（Mock）</option><option>7-ELEVEN 取貨付款（Mock）</option><option>賣貨便取貨付款（Mock）</option><option>面交付款（Mock）</option></select><label>出貨／取貨方式</label><select name="shippingMethod"><option>全家店到店</option><option>7-ELEVEN 店到店</option><option>賣貨便</option><option>郵局／宅配</option><option>面交取貨</option><option>電子商品／活動，不需出貨</option></select></div>
     ${field('extraFees','海外運費 / 追加費用備註（選填）')}${field('refundRule','未達標退款規則','text','value="截止日未達門檻，建立全額 Demo 退款"')}
-    <p class="modal-note">系統會建立多人分攤、專案帳本與分階段履約紀錄。這不是第三方信託或真實付款。</p>`;
+    <p class="modal-note">付款方式只供揪團資訊展示，平台不會連接超商、賣貨便或物流服務；所有付款仍是 Mock 模擬，不會實際扣款。</p>`;
   else if (kind === 'ride') html += `<p>設定人數門檻與付款期限，讓成員清楚看到包車條件及保障資訊。</p>
     ${field('title','包車路線','text','required placeholder="例：台中 ⇄ 台北大巨蛋"')}${field('event','演唱會 / 場次','text','required')}${field('date','出發日期','date','required')}${field('paymentDeadline','成團付款截止日','date','required')}${field('departure','上車地點','text','required')}
     <div class="form-row">${field('price','每人車資（NT$）','number','min="1" required')}${field('minMembers','最低成團人數','number','min="2" value="8" required')}</div>
@@ -114,7 +118,7 @@ async function submitEnhanced(kind) {
     if (!pendingCardImages.length) { toast('小卡照片為必填，請至少新增一張'); return; }
     body.imageDatas = pendingCardImages;
   }
-  for (const key of ['price','capacity','minMembers','targetAmount','contribution','amount']) if (body[key]) body[key] = Number(body[key]);
+  for (const key of ['price','capacity','minMembers','targetAmount','contribution','deliveryDays','amount']) if (body[key]) body[key] = Number(body[key]);
   body.seller = body.seller || user.name; body.host = user.name; body.email = user.email;
   try { await api(({card:'/cards',group:'/groups',ride:'/rides',refund:'/refunds',dispute:'/disputes'})[kind], body);
     $('#modal').close(); await load(); toast(kind==='group'?'揪團已發布，列表已更新。付款仍為 Demo 模擬。':'已建立 Demo 紀錄。所有付款、退款及合作保障皆未實際執行。');
@@ -188,7 +192,8 @@ join = async function(type, id) {
   const defaultAmount = Math.ceil(Number(group.targetAmount || 0) / Math.max(1, Number(group.minMembers || 1)));
   const suggested = Math.min(Number(group.contribution || defaultAmount), Number(group.targetAmount || 999999));
   const groupMoney = amount => group.currency === 'TWD' || !group.currency ? money(amount) : `${esc(group.currency)} ${Number(amount || 0).toLocaleString()}`;
-  $('#modal-content').innerHTML = `<div class="eyebrow">GROUP PROJECT · DEMO</div><h2>${esc(group.title)}</h2><p>${esc(group.refundRule || '未達成門檻，依預先設定條件建立退款紀錄。')}</p><div class="project-conditions"><span>最低人數</span><b>${Number(group.minMembers || 2)} 人</b><span>揪團總金額</span><b>${groupMoney(group.targetAmount || 0)}</b><span>目前已記錄金額</span><b>${groupMoney(group.paidAmount || 0)}</b><span>幣別</span><b>${esc(group.currency || 'TWD')}（匯率不即時）</b><span>截止</span><b>${esc(group.paymentDeadline || '未設定')}</b></div><label>你的預計分攤金額（Mock）</label><input id="join-amount" type="number" min="1" value="${suggested}" required><p class="modal-note">按下加入只會建立本機 Mock 付款及帳本資料，不會扣款或交由第三方信託。</p><button class="btn primary submit" type="button" onclick="contribute('${esc(id)}')">加入並記錄 Mock 分攤</button>`;
+  const delivery=group.deliveryDays?`預計 ${Number(group.deliveryDays)} 天出貨／到貨`:group.date?`預計到貨 ${esc(group.date)}`:'待團主確認';
+  $('#modal-content').innerHTML = `<div class="eyebrow">GROUP PROJECT · DEMO</div><h2>${esc(group.title)}</h2><p>${esc(group.refundRule || '未達成門檻，依預先設定條件建立退款紀錄。')}</p><div class="project-conditions"><span>最低人數</span><b>${Number(group.minMembers || 2)} 人</b><span>揪團總金額</span><b>${groupMoney(group.targetAmount || 0)}</b><span>目前已記錄金額</span><b>${groupMoney(group.paidAmount || 0)}</b><span>預計出貨／到貨</span><b>${delivery}</b><span>成團截止日</span><b>${esc(group.groupDeadline||group.paymentDeadline||'未設定')}</b><span>付款截止日</span><b>${esc(group.paymentDeadline||'未設定')}</b><span>付款方式</span><b>${esc(group.paymentMethod||'方式待確認')}</b><span>取貨／運送</span><b>${esc(group.shippingMethod||group.fulfillment||'方式待確認')}</b><span>幣別</span><b>${esc(group.currency || 'TWD')}（匯率不即時）</b></div><label>你的預計分攤金額（Mock）</label><input id="join-amount" type="number" min="1" value="${suggested}" required><p class="modal-note">按下加入只會建立本機 Mock 付款及帳本資料；平台不會串接付款、超商或物流服務，也不會扣款。</p><button class="btn primary submit" type="button" onclick="contribute('${esc(id)}')">加入並記錄 Mock 分攤</button>`;
   $('#modal').showModal();
 };
 

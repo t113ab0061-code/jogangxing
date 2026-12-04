@@ -37,7 +37,8 @@ app.use('/api',(req,res,next)=>{
     const activeUser=member&&db.users.find(u=>u.id===member.id);
     if(activeUser){activeUser.lastActiveAt=new Date(now).toISOString();changed=true;}
     for(const project of [...(db.groups||[]),...(db.rides||[])]){
-      if(!project.paymentDeadline||new Date(project.paymentDeadline).getTime()>now||project.status!=='招募中')continue;
+      const deadline=project.groupDeadline||project.paymentDeadline;
+      if(!deadline||new Date(deadline).getTime()>now||project.status!=='招募中')continue;
       const members=project.contributions||project.reservations||[];
       const total=members.reduce((n,p)=>n+(p.status.startsWith('Mock 已付款')?Number(p.amount||0):0),0);
       const met=(project.joined||0)>=Number(project.minMembers||2)&&(!Number(project.targetAmount||0)||total>=Number(project.targetAmount));
@@ -130,9 +131,9 @@ app.post('/api/cards',(req,res)=>{
   db.cards.unshift(item);write(db);res.json(item);
 });
 app.post('/api/groups',(req,res)=>{
-  const db=read(),{title,artist,date,paymentDeadline,location,targetAmount,contribution,minMembers,capacity,currency,fulfillment,extraFees,refundRule}=req.body;
-  if(!title||!date||!paymentDeadline||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的揪團條件'});
-  const item={id:id('GROUP'),title,artist,date,paymentDeadline,location,targetAmount:Number(targetAmount||0),contribution:Number(contribution||0),minMembers:Number(minMembers||2),capacity:Number(capacity),currency:currency||'TWD',fulfillment,extraFees,refundRule,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',contributions:[]};
+  const db=read(),{title,artist,deliveryDays,groupDeadline,paymentDeadline,location,targetAmount,contribution,minMembers,capacity,currency,fulfillment,paymentMethod,shippingMethod,extraFees,refundRule}=req.body;
+  if(!title||!groupDeadline||!paymentDeadline||!Number.isFinite(Number(deliveryDays))||Number(deliveryDays)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的揪團名稱、出貨天數、成團截止日、付款截止日與人數'});
+  const item={id:id('GROUP'),title,artist,deliveryDays:Number(deliveryDays),groupDeadline,paymentDeadline,location,targetAmount:Number(targetAmount||0),contribution:Number(contribution||0),minMembers:Number(minMembers||2),capacity:Number(capacity),currency:currency||'TWD',fulfillment,paymentMethod,shippingMethod,extraFees,refundRule,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',contributions:[]};
   db.groups.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides',(req,res)=>{

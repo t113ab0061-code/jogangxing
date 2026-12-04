@@ -32,6 +32,7 @@ app.use('/api',(req,res,next)=>{
   if(req.path==='/login'||req.path==='/register')return next();
   const member=sessionUser(req);req.authUser=member;
   if(req.method==='GET'&&req.path==='/config')return next();
+  if(req.method==='GET'&&req.path.startsWith('/sellers/'))return next();
   if(req.method==='GET'&&req.path==='/state'){
     const db=read(),now=Date.now();let changed=false;
     const activeUser=member&&db.users.find(u=>u.id===member.id);
@@ -86,17 +87,39 @@ app.get('/api/state',(req,res)=>{
     cards:(d.cards||[]).map(({sellerEmail,...card})=>{
       const legacyMatches=sellerEmail?[]:(d.users||[]).filter(member=>member.name===card.seller);
       const chatSellerEmail=sellerEmail||(legacyMatches.length===1?legacyMatches[0].email:'');
-      const chatSeller=(d.users||[]).some(member=>member.email===chatSellerEmail);
-      return {...card,isMine:Boolean(actor&&chatSellerEmail===actor.email),canChat:Boolean(chatSeller&&actor?.email!==chatSellerEmail)};
+      const seller=(d.users||[]).find(member=>member.email===chatSellerEmail),chatSeller=Boolean(seller);
+      return {...card,sellerId:seller?.id||'',seller:seller?.sellerProfile?.displayName||card.seller,isMine:Boolean(actor&&chatSellerEmail===actor.email),canChat:Boolean(chatSeller&&actor?.email!==chatSellerEmail)};
     }),
     users:(admin?d.users:actor?[actor]:[]).map(u=>({...u,password:undefined,passwordHash:undefined,passwordSalt:undefined,demoSeed:undefined,score:score(u)})),
-    orders:admin?d.orders:d.orders.filter(x=>x.buyer===email),
+    orders:(admin?d.orders:(d.orders||[]).filter(order=>order.buyer===email||order.sellerEmail===email||(!order.sellerEmail&&actor&&(d.users||[]).filter(member=>member.name===order.seller).some(member=>member.email===email)))).map(order=>{
+      const isBuyer=order.buyer===email,isSeller=!isBuyer;
+      const seller=(d.users||[]).find(member=>member.email===order.sellerEmail)||((d.users||[]).find(member=>member.name===order.seller));
+      const buyer=(d.users||[]).find(member=>member.email===order.buyer);
+      const {sellerEmail,buyer:buyerEmail,...safeOrder}=order;
+      return {...safeOrder,seller:seller?.sellerProfile?.displayName||order.seller,buyerName:buyer?.name||order.buyerName||'買家會員',isBuyer,isSeller};
+    }),
     refunds:admin?d.refunds:d.refunds.filter(x=>x.email===email),
     disputes:admin?d.disputes:d.disputes.filter(x=>x.email===email),
     reviews:admin?(d.reviews||[]):(d.reviews||[]).filter(x=>x.from===email||x.to===actor?.name||x.toEmail===email),
     ledgerEntries:admin?(d.ledgerEntries||[]):(d.ledgerEntries||[]).filter(x=>x.member===email),
     groups:d.groups.filter(g=>admin||!g.archived).map(publicProject),rides:d.rides.map(publicProject)
   });
+});
+app.get('/api/sellers/:id',(req,res)=>{
+  const db=read(),seller=(db.users||[]).find(member=>member.id===req.params.id);
+  if(!seller)return res.status(404).json({error:'找不到這位賣家'});
+  const email=seller.email,name=seller.name,profile=seller.sellerProfile||{};
+  const ownsOrder=order=>order.sellerEmail===email||(!order.sellerEmail&&order.seller===name);
+  const sellerOrders=(db.orders||[]).filter(ownsOrder),completed=sellerOrders.filter(order=>String(order.status||'').includes('完成'));
+  const reviews=(db.reviews||[]).filter(review=>review.toEmail===email||(!review.toEmail&&review.to===name));
+  const paidOrders=sellerOrders.filter(order=>{const status=String(order.status||'');return status!=='待付款'&&status!=='已取消'&&!status.includes('退款');});
+  const shippedOrders=paidOrders.filter(order=>order.shippedAt||order.completedAt||String(order.status||'')==='待收貨'||String(order.status||'').includes('完成'));
+  const since=Date.now()-30*24*60*60*1000;
+  const recentSold=completed.filter(order=>new Date(order.completedAt||order.createdAt||0).getTime()>=since).reduce((sum,order)=>sum+Number(order.quantity||1),0);
+  const positive=reviews.filter(review=>Number(review.rating)>=4).length;
+  const products=(db.cards||[]).filter(card=>(card.sellerEmail===email||(!card.sellerEmail&&card.seller===name))&&card.status==='上架中').map(({sellerEmail,...card})=>({...card,sellerId:seller.id,seller:profile.displayName||card.seller}));
+  const reviewerNames=new Map((db.users||[]).map(member=>[member.email,member.name]));
+  res.json({seller:{id:seller.id,handle:`@jg-${String(seller.id).toLowerCase()}`,name:profile.displayName||name,avatar:profile.avatar||'',bio:profile.bio||'',announcement:profile.announcement||'',shippingInfo:profile.shippingInfo||'',paymentInfo:profile.paymentInfo||'',lastActiveAt:seller.lastActiveAt||''},stats:{recentSold,completedOrders:completed.length,totalOrders:sellerOrders.length,reviewCount:reviews.length,averageRating:reviews.length?Number((reviews.reduce((sum,item)=>sum+Number(item.rating||0),0)/reviews.length).toFixed(1)):null,positiveRate:reviews.length?Math.round(positive*100/reviews.length):null,shippedOrders:shippedOrders.length,paidOrders:paidOrders.length,shippingRate:paidOrders.length?Math.round(shippedOrders.length*100/paidOrders.length):null},reviews:reviews.map(review=>({rating:Number(review.rating||0),note:String(review.note||''),createdAt:review.createdAt||'',from:reviewerNames.get(review.from)||'會員'})),products});
 });
 app.get('/api/config',(req,res)=>res.json({demoAccountsEnabled:!PRODUCTION,registrationEnabled:true}));
 app.post('/api/login',(req,res)=>{
@@ -166,7 +189,8 @@ function publicChatMessage(message,email){return {id:message.id,senderName:messa
 app.get('/api/chats',(req,res)=>{
   const db=read(),email=req.authUser.email;
   const conversations=(db.conversations||[]).filter(item=>chatMember(item,email)).sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).map(item=>({
-    id:item.id,product:item.product,otherName:email===item.buyerEmail?item.sellerName:item.buyerName,
+    id:item.id,product:item.product,otherName:email===item.buyerEmail?((db.users||[]).find(user=>user.email===item.sellerEmail)?.sellerProfile?.displayName||item.sellerName):item.buyerName,
+    sellerId:(db.users||[]).find(user=>user.email===item.sellerEmail)?.id||'',
     lastMessage:item.lastMessage||'',lastMessageAt:item.lastMessageAt||item.updatedAt||item.createdAt,
     unreadCount:email===item.buyerEmail?Number(item.unreadBuyer||0):Number(item.unreadSeller||0)
   }));
@@ -193,7 +217,8 @@ app.get('/api/chats/:id',(req,res)=>{
   if(!conversation||!chatMember(conversation,email))return res.status(404).json({error:'找不到此對話'});
   const isBuyer=email===conversation.buyerEmail,unreadKey=isBuyer?'unreadBuyer':'unreadSeller';
   if(Number(conversation[unreadKey]||0)>0){conversation[unreadKey]=0;write(db);}
-  res.json({id:conversation.id,product:conversation.product,otherName:isBuyer?conversation.sellerName:conversation.buyerName,messages:(conversation.messages||[]).map(message=>publicChatMessage(message,email))});
+  const seller=(db.users||[]).find(member=>member.email===conversation.sellerEmail);
+  res.json({id:conversation.id,product:conversation.product,otherName:isBuyer?(seller?.sellerProfile?.displayName||conversation.sellerName):conversation.buyerName,viewerIsBuyer:isBuyer,sellerId:seller?.id||'',seller:isBuyer&&seller?{id:seller.id,name:seller.sellerProfile?.displayName||seller.name,avatar:seller.sellerProfile?.avatar||'',handle:`@jg-${String(seller.id).toLowerCase()}`} :null,messages:(conversation.messages||[]).map(message=>publicChatMessage(message,email))});
 });
 app.post('/api/chats/:id/messages',(req,res)=>{
   const db=read(),email=req.authUser.email,conversation=(db.conversations||[]).find(item=>item.id===req.params.id);
@@ -276,6 +301,19 @@ app.post('/api/pay/:id',(req,res)=>{
   if(!order||order.buyer!==req.authUser.email)return res.status(404).json({error:'找不到你的訂單'});
   if(order.status!=='待付款')return res.status(409).json({error:'此訂單目前無法付款'});
   order.status='已付款（模擬）';order.paidAt=new Date().toISOString();write(db);res.json(order);
+});
+app.post('/api/orders/:id/cancel',(req,res)=>{
+  const db=read(),order=(db.orders||[]).find(item=>item.id===req.params.id);
+  if(!order||order.buyer!==req.authUser.email)return res.status(404).json({error:'找不到你的訂單'});
+  if(order.status!=='待付款')return res.status(409).json({error:'只有待付款訂單可以取消；已付款訂單請使用退款申請。'});
+  const card=(db.cards||[]).find(item=>item.id===order.cardId);
+  if(card){
+    const variant=(card.variants||[]).find(item=>item.id===order.variantId);
+    if(variant)variant.stock=Number(variant.stock||0)+Number(order.quantity||1);
+    else if(Number.isInteger(Number(card.stock)))card.stock=Number(card.stock||0)+Number(order.quantity||1);
+    if(variant)card.stock=(card.variants||[]).reduce((sum,item)=>sum+Number(item.stock||0),0);
+  }
+  order.status='已取消';order.cancelledAt=new Date().toISOString();write(db);res.json(order);
 });
 app.post('/api/refunds',(req,res)=>{
   const db=read(),orderId=String(req.body.orderId||''),ownOrder=db.orders.find(x=>x.id===orderId&&x.buyer===req.authUser.email),ownGroup=db.groups.find(x=>x.id===orderId&&(x.email===req.authUser.email||(x.contributions||[]).some(p=>p.email===req.authUser.email)));

@@ -12,6 +12,27 @@ module.exports = function addPlatformFeatures(app, { read, write, id, score }) {
   };
   const list = (db, key) => db[key] || (db[key] = []);
 
+  app.get('/api/seller-profile', requireMember, (req, res) => {
+    const db=read(),member=db.users.find(item=>item.email===req.demoUser.email);
+    res.json(member?.sellerProfile||{displayName:member?.name||'',avatar:'',bio:'',announcement:'',shippingInfo:'',paymentInfo:''});
+  });
+  app.post('/api/seller-profile', requireMember, (req, res) => {
+    const db=read(),member=db.users.find(item=>item.email===req.demoUser.email);
+    const displayName=String(req.body.displayName||'').trim(),bio=String(req.body.bio||'').trim(),announcement=String(req.body.announcement||'').trim(),shippingInfo=String(req.body.shippingInfo||'').trim(),paymentInfo=String(req.body.paymentInfo||'').trim();
+    if(displayName.length<1||displayName.length>40||bio.length>600||announcement.length>600||shippingInfo.length>500||paymentInfo.length>500)return res.status(400).json({error:'請確認顯示名稱，並將簡介及說明控制在欄位字數內。'});
+    const profile={...(member.sellerProfile||{}),displayName,bio,announcement,shippingInfo,paymentInfo};
+    if(req.body.removeAvatar)profile.avatar='';
+    else if(req.body.avatarData){
+      const match=String(req.body.avatarData).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if(!match)return res.status(400).json({error:'頭像請使用 JPG、PNG 或 WebP 圖片。'});
+      const bytes=Buffer.from(match[2],'base64');
+      const valid=match[1]==='jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+      if(!valid||!bytes.length||bytes.length>350*1024)return res.status(400).json({error:'頭像格式無效，且壓縮後需小於 350 KB。'});
+      profile.avatar=req.body.avatarData;
+    }
+    member.sellerProfile=profile;write(db);res.json(profile);
+  });
+
   // Give the starter listings explicit case-study conditions and ledger fields.
   const seed = read(); let seeded = false;
   (seed.users || []).forEach(u => { if (!u.createdAt) { u.createdAt = new Date().toISOString(); seeded = true; } });
@@ -101,10 +122,18 @@ module.exports = function addPlatformFeatures(app, { read, write, id, score }) {
     write(db); res.json({ ride, reservation: record });
   });
 
+  app.post('/api/orders/:id/ship', requireMember, (req, res) => {
+    const db=read(),order=list(db,'orders').find(item=>item.id===req.params.id);
+    const seller=order&&(order.sellerEmail===req.demoUser.email||(!order.sellerEmail&&order.seller===req.demoUser.name));
+    if(!order||!seller)return res.status(404).json({error:'找不到你可管理的訂單'});
+    if(!String(order.status||'').includes('已付款'))return res.status(409).json({error:'只有已完成 Mock 付款的訂單可以標記出貨。'});
+    order.status='待收貨';order.shippedAt=new Date().toISOString();write(db);res.json(order);
+  });
+
   app.post('/api/orders/:id/complete', requireMember, (req, res) => {
     const db = read(), order = list(db, 'orders').find(x => x.id === req.params.id);
     if (!order || order.buyer !== req.demoUser.email) return res.status(404).json({ error: '找不到你的訂單' });
-    if (!String(order.status).includes('付款')) return res.status(409).json({ error: '需先建立 Mock 付款狀態' });
+    if (!String(order.status).includes('\u5df2\u4ed8\u6b3e') && !String(order.status).includes('\u5f85\u6536\u8ca8')) return res.status(409).json({ error: '\u8a02\u55ae\u5c1a\u672a\u4ed8\u6b3e\u6216\u51fa\u8ca8\uff0c\u7121\u6cd5\u78ba\u8a8d\u5b8c\u6210\u3002' });
     order.status = '交易完成（Demo）'; order.completedAt = new Date().toISOString();
     const buyer = db.users.find(x => x.email === req.demoUser.email); buyer.credit.completion = Math.min(100, (Number(buyer.credit.completion || 0) + 100) / 2); buyer.credit.punctual = Math.min(100, (Number(buyer.credit.punctual || 0) + 100) / 2);
     write(db); res.json(order);

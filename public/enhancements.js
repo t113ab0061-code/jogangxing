@@ -39,7 +39,7 @@ function cardPhotos(card) { return Array.isArray(card.imageUrls)&&card.imageUrls
 function renderCardGallery(card,detail=false) {
   const photos=cardPhotos(card),index=photos.length?((cardPhotoIndexes[card.id]||0)%photos.length):0;
   const frameClass=detail?'card-detail-art card-gallery':'card-art card-gallery';
-  const image=photos.length?`<img src="${esc(photos[index])}" alt="${esc(card.title)} 的小卡照片 ${index+1}" loading="lazy">`:esc(card.emoji||'🌟');
+  const image=photos.length?`<img src="${esc(photos[index])}" alt="${esc(card.title)} 的小卡照片 ${index+1}" loading="lazy">`:`<span class="gallery-placeholder">${esc(card.emoji||'🌟')}</span>`;
   const controls=photos.length>1?`<button type="button" class="gallery-arrow previous" aria-label="上一張照片" onclick="event.stopPropagation();changeCardPhoto('${esc(card.id)}',-1)">‹</button><span class="gallery-count">${index+1} / ${photos.length}</span><button type="button" class="gallery-arrow next" aria-label="下一張照片" onclick="event.stopPropagation();changeCardPhoto('${esc(card.id)}',1)">›</button>`:'';
   return `<div class="${frameClass}">${image}${controls}</div>`;
 }

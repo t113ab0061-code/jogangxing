@@ -14,6 +14,9 @@ authForm = function(mode) {
 const originalRenderEvents = renderEvents;
 const rideDateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value||'')) ? value.replace(/-/g,'/') : String(value||'');
 let pendingCardImages = [];
+const selectedCardVariantIds = Object.create(null);
+const CARD_CART_KEY = 'jg-card-cart';
+let cardVariantRowCounter = 0;
 const cardPhotoIndexes = {};
 let previewCardId = '';
 const CARD_ARTIST_GROUPS = {
@@ -55,13 +58,30 @@ function changeCardPhoto(id,step) {
 renderCards = function() {
   renderCardArtistFilter();
   const arr = state.cards || [];
-  $('#cards').innerHTML = arr.filter(c => cardFilter === '全部' || c.artist === cardFilter).map(c => `<article class="card"><div class="card-preview-wrap" onclick="viewCard('${esc(c.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();viewCard('${esc(c.id)}')}">${renderCardGallery(c)}<span class="preview-badge">查看預覽 ↗</span></div><div class="card-body"><span class="tag">${esc(c.artist)}</span><h3><button type="button" class="card-title-link" onclick="viewCard('${esc(c.id)}')">${esc(c.title)}</button></h3><div class="sub">${esc(c.condition || '收藏好物')} · 賣家 ${esc(c.seller)}</div><div class="seller-trust"><b>✦ ${Number(c.demoTrustScore || 0)} Demo 信用分</b><span>★ ${Number(c.demoRating || 0).toFixed(1)} 模擬評價</span><small>${esc(c.demoKyc || 'Demo 驗證狀態未知')}</small></div><div class="card-foot"><span class="price"><small>NT$</small> ${Number(c.price).toLocaleString()}</span><button class="buy" onclick="viewCard('${esc(c.id)}')">查看小卡　→</button></div></div></article>`).join('') || '<div class="empty">目前沒有符合的小卡。</div>';
+  $('#cards').innerHTML = arr.filter(c => cardFilter === '全部' || c.artist === cardFilter).map(c => {
+    const minPrice=c.productKind==='member-set'&&c.variants?.length?Math.min(...c.variants.map(v=>Number(v.price)||0)):Number(c.price||0);
+    const stock=c.productKind==='member-set'?c.variants?.reduce((sum,v)=>sum+Number(v.stock||0),0):c.stock;
+    const stockLabel=Number.isInteger(Number(stock))?`庫存 ${Number(stock)}`:'';
+    return `<article class="card"><div class="card-preview-wrap" onclick="viewCard('${esc(c.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();viewCard('${esc(c.id)}')}">${renderCardGallery(c)}<span class="preview-badge">查看預覽 ↗</span></div><div class="card-body"><span class="tag">${esc(c.artist)}</span><h3><button type="button" class="card-title-link" onclick="viewCard('${esc(c.id)}')">${esc(c.title)}</button></h3><div class="sub">${esc(c.condition || '收藏好物')} · ${esc(c.productStatus||'現貨')} · ${stockLabel}</div><div class="seller-trust"><b>✦ ${Number(c.demoTrustScore || 0)} Demo 信用分</b><span>★ ${Number(c.demoRating || 0).toFixed(1)} 模擬評價</span><small>${esc(c.demoKyc || 'Demo 驗證狀態未知')}</small></div><div class="card-foot"><span class="price"><small>NT$</small> ${minPrice.toLocaleString()}${c.productKind==='member-set'?' 起':''}</span><button class="buy" onclick="viewCard('${esc(c.id)}')">查看小卡　→</button></div></div></article>`;
+  }).join('') || '<div class="empty">目前沒有符合的小卡。</div>';
 };
+function selectedCardVariant(card){return (card.variants||[]).find(v=>v.id===selectedCardVariantIds[card.id])||null;}
+function renderCardMemberPicker(card){
+  if(card.productKind!=='member-set'||!Array.isArray(card.variants))return '';
+  const chosen=selectedCardVariant(card);
+  return `<section class="card-member-select"><div class="card-member-heading"><div><b>選擇成員</b><small>${chosen?`目前選擇：${esc(chosen.name)}`:'左右滑動挑選成員'}</small></div>${chosen?`<b class="card-member-current-price">NT$ ${Number(chosen.price).toLocaleString()}</b>`:''}</div><div class="card-member-options" role="listbox" aria-label="選擇小卡成員">${card.variants.map(v=>{const sold=Number(v.stock)<=0,active=chosen?.id===v.id;return `<button type="button" role="option" aria-selected="${active}" class="card-member-option${active?' selected':''}${sold?' sold-out':''}" ${sold?'disabled':''} onclick="selectCardVariant('${esc(card.id)}','${esc(v.id)}')">${v.imageUrl?`<img src="${esc(v.imageUrl)}" alt="">`:'<span class="member-avatar">✦</span>'}<b>${esc(v.name)}</b><span>${sold?'售完':`NT$ ${Number(v.price).toLocaleString()} · 剩 ${Number(v.stock)}`}</span></button>`;}).join('')}</div></section>`;
+}
+function selectCardVariant(cardId,variantId){selectedCardVariantIds[cardId]=variantId;const card=(state.cards||[]).find(item=>item.id===cardId);if(card)viewCard(cardId);}
+function renderCardProductInfo(card){
+  const info=[['狀態',card.productStatus||'現貨'],['分類',card.category||'小卡'],['子分類',card.subcategory||'—'],['藝人／團體',card.artist||'—'],['運送方式',card.shippingMethod||'請洽賣家'],['預計出貨',card.shippingTime||'請洽賣家'],['付款方式',card.paymentMethod||'平台 Mock 付款']];
+  return `<section class="card-product-info"><h3>商品資訊 <span>✧</span></h3><dl>${info.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>`;
+}
 function viewCard(id) {
   const card=(state.cards||[]).find(item=>item.id===id); if(!card)return;
   previewCardId=id;
-  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div>${renderCardGallery(card,true)}<span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${Number(card.price).toLocaleString()}</div><div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b></div>${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}${card.isMine?'<p class="modal-note">這是你刊登的小卡。</p>':card.canChat?`<button type="button" class="btn outline chat-action" onclick="startCardChat('${esc(card.id)}')">💬 我想了解，跟賣家聊聊</button>`:'<p class="modal-note">此示範商品尚未設定可登入的賣家帳號，目前無法使用聊聊。</p>'}<p class="modal-note">這是商品預覽，尚未建立訂單。按下方按鈕後才會進入訂單確認；付款僅為 Mock 模擬，不會實際扣款。</p><button type="button" class="btn primary submit" onclick="buyCard('${esc(card.id)}')">想收藏，再建立 Demo 訂單</button>`;
-  $('#modal').showModal();
+  const variant=selectedCardVariant(card),unitPrice=variant?Number(variant.price):Number(card.price||0),stock=variant?Number(variant.stock):Number(card.stock);
+  $('#modal-content').innerHTML=`<div class="eyebrow">CARD PREVIEW · 商品預覽</div>${renderCardGallery(card,true)}<span class="tag">${esc(card.artist)}</span><h2>${esc(card.title)}</h2><div class="card-detail-price">NT$ ${unitPrice.toLocaleString()}</div>${renderCardMemberPicker(card)}<div class="card-detail-info"><span>商品狀況</span><b>${esc(card.condition||'收藏好物')}</b><span>賣家</span><b>${esc(card.seller||'星星會員')}</b><span>信用分</span><b>${Number(card.demoTrustScore||0)}（Demo）</b>${card.productKind==='member-set'?`<span>成員庫存</span><b>${variant?`${Number(variant.stock)} 件`:'請先選擇成員'}</b>`:`<span>庫存</span><b>${Number.isInteger(stock)?`${stock} 件`:'請洽賣家'}</b>`}</div>${renderCardProductInfo(card)}${card.evidence?`<a class="evidence-link" href="${esc(card.evidence)}" target="_blank" rel="noreferrer">查看賣家補充的商品資訊 ↗</a>`:''}${card.isMine?'<p class="modal-note">這是你刊登的小卡。</p>':card.canChat?`<button type="button" class="btn outline chat-action" onclick="startCardChat('${esc(card.id)}')">💬 我想了解，跟賣家聊聊</button>`:'<p class="modal-note">此示範商品尚未設定可登入的賣家帳號，目前無法使用聊聊。</p>'}<p class="modal-note">這是商品預覽，尚未建立訂單。付款僅為 Mock 模擬，不會實際扣款。</p><div class="card-purchase-actions"><button type="button" class="btn outline" onclick="addCardToCart('${esc(card.id)}')">加入購物車</button><button type="button" class="btn primary" ${card.productKind==='member-set'&&!variant||variant&&variant.stock<1||Number.isInteger(stock)&&stock<1?'disabled':''} onclick="buyCard('${esc(card.id)}')">立即購買</button></div>`;
+  if(!$('#modal').open)$('#modal').showModal();
 }
 renderEvents = function(type) {
   const arr = (state[type] || []).filter(item => !item.archived), isRide = type === 'rides', target = isRide ? '#rides-list' : '#groups-list';
@@ -117,12 +137,22 @@ openForm = function(kind, rideId = '') {
     <div class="form-row">${field('price','每人車資（NT$）','number','min="1" required',editingRide?.price??'')}${field('minMembers','最低成團人數','number','min="2" required',editingRide?.minMembers??8)}</div>
     ${field('capacity','座位數','number','min="2" required',editingRide?.capacity??20)}${field('insuranceInfo','乘客險 / 旅平險資訊','text','placeholder="業者、保單或洽詢資訊；未確認請填待確認"',editingRide?.insuranceInfo||'待業者確認，平台尚未串接')}
     <p class="modal-note">Demo 座位分攤不是真實付款；車行、乘客險及旅平險均未實際合作或承保。</p>`;
-  else if (kind === 'card') html += `${field('title','小卡名稱','text','required')}${field('artist','藝人 / 團體（可輸入關鍵字搜尋，也可自行輸入）','text','list="card-artist-options" required placeholder="例如：SEVENTEEN、五月天"')}<datalist id="card-artist-options">${CARD_ARTISTS.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><p class="field-hint">已整理韓國男團、女團、日團、華語團體與國際團體；找不到時可直接輸入。</p>${field('price','價格（NT$）','number','min="1" required')}${field('condition','商品狀況','text','required')}<label for="card-photo">小卡照片（必填，可一次選多張，最多 10 張）</label><input id="card-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required onchange="handleCardPhotos(this)"><div id="card-photo-preview" class="photo-preview" aria-live="polite"><span>請至少選擇一張小卡照片。</span></div>${field('evidence','商品補充資訊連結（選填）','url')}`;
+  else if (kind === 'card') html += `${field('title','商品名稱','text','required placeholder="例：CORTIS 滿額卡套組"')}${field('artist','藝人 / 團體（可輸入關鍵字搜尋，也可自行輸入）','text','list="card-artist-options" required placeholder="例如：SEVENTEEN、五月天"')}<datalist id="card-artist-options">${CARD_ARTISTS.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><p class="field-hint">已整理韓國男團、女團、日團、華語團體與國際團體；找不到時可直接輸入。</p>
+    <div class="form-field"><label for="productKind">販售方式</label><select id="productKind" name="productKind" onchange="toggleCardProductKind()"><option value="single">一般單張小卡</option><option value="member-set">整套小卡，可選擇成員</option></select></div>
+    <div id="single-card-fields"><div class="form-row">${field('price','價格（NT$）','number','min="1" required','100')}${field('stock','庫存數量','number','min="0" step="1" required','1')}</div></div>
+    <div id="member-set-fields" class="member-set-fields" hidden><p class="field-hint">每位成員的價格與庫存會分開儲存；成員圖片可選填。至少新增一位成員。</p><div id="member-variant-list" class="member-variant-list"></div><button type="button" class="btn outline add-member-button" onclick="addCardMemberVariant()">＋ 新增成員</button></div>
+    ${field('condition','商品狀況','text','required')}
+    <div class="form-row"><div class="form-field"><label for="productStatus">商品狀態</label><select id="productStatus" name="productStatus"><option>現貨</option><option>預購</option></select></div><div class="form-field"><label for="category">商品分類</label><select id="category" name="category"><option>小卡</option><option>福袋</option><option>專輯</option><option>周邊</option><option>其他</option></select></div></div>
+    ${field('subcategory','商品子分類','text','placeholder="例：滿額卡、專輯福袋（選填）"')}
+    <div class="form-row"><div class="form-field"><label for="shippingMethod">運送方式</label><select id="shippingMethod" name="shippingMethod"><option>7-ELEVEN 店到店</option><option>全家店到店</option><option>賣貨便</option><option>郵局／宅配</option><option>面交取貨</option></select></div>${field('shippingTime','預計出貨時間','text','required placeholder="例：現貨 3–5 天內出貨"','現貨 3–5 天內出貨')}</div>
+    <div class="form-field"><label for="paymentMethod">付款方式</label><select id="paymentMethod" name="paymentMethod"><option>平台 Mock 付款</option><option>賣貨便取貨付款（Demo）</option><option>全家取貨付款（Demo）</option><option>7-ELEVEN 取貨付款（Demo）</option><option>面交付款（Demo）</option></select></div>
+    <label for="card-photo">商品照片（必填，可一次選多張，最多 10 張）</label><input id="card-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required onchange="handleCardPhotos(this)"><div id="card-photo-preview" class="photo-preview" aria-live="polite"><span>請至少選擇一張商品照片。</span></div>${field('evidence','商品補充資訊連結（選填）','url')}`;
   else if (kind === 'refund') html += `<p>依事先公開的成團或交易條件建立退款申請紀錄。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('amount','退款金額（NT$）','number','min="1" required')}${field('reason','退款原因','text','required')}<p class="modal-note">退款只新增 Demo 紀錄，不會向支付業者提出請款。</p>`;
   else html += `<p>可提供商品照片、開箱影片或付款等交易紀錄，協助管理員依據資料處理。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('reason','申訴說明','text','required')}${field('evidence','照片 / 影片 / 交易紀錄連結（選填）','url')}<p class="modal-note">請勿在公開連結放置身分證字號、地址或其他敏感資料。</p>`;
-  html += `<button type="button" class="btn primary submit" onclick="submitEnhanced('${kind}'${editingRide ? `,'${esc(editingRide.id)}'` : ''})">${editingRide ? '儲存包車修改' : kind === 'dispute' ? '送出申訴' : kind === 'refund' ? '送出退款申請' : '建立 Demo 紀錄'}</button>`;
+  html += `<button type="button" class="btn primary submit" onclick="submitEnhanced('${kind}'${editingRide ? `,'${esc(editingRide.id)}'` : ''})">${editingRide ? '儲存包車修改' : kind === 'dispute' ? '送出申訴' : kind === 'refund' ? '送出退款申請' : kind === 'card' ? '上架小卡' : '建立 Demo 紀錄'}</button>`;
   $('#modal').showModal(); $('#modal-content').innerHTML = html;
   if (kind === 'ride') updateRideStopFields();
+  if (kind === 'card') toggleCardProductKind();
 };
 
 function updateRideStopFields() {
@@ -134,12 +164,56 @@ function updateRideStopFields() {
   if (!hasStop) time.value = '';
 }
 
+function toggleCardProductKind() {
+  const kind=document.querySelector('#productKind')?.value||'single';
+  const single=document.querySelector('#single-card-fields'),set=document.querySelector('#member-set-fields');
+  if(!single||!set)return;
+  const isSet=kind==='member-set';single.hidden=isSet;set.hidden=!isSet;
+  single.querySelectorAll('input').forEach(input=>{input.disabled=isSet;});
+  if(isSet&&!document.querySelector('#member-variant-list .member-variant-row'))addCardMemberVariant();
+}
+function addCardMemberVariant() {
+  const list=document.querySelector('#member-variant-list');if(!list)return;
+  const rowId=++cardVariantRowCounter;
+  const row=document.createElement('div');row.className='member-variant-row';row.dataset.imageData='';row.dataset.rowId=String(rowId);
+  row.innerHTML=`<div class="member-variant-heading"><b>成員選項 ${list.children.length+1}</b><button type="button" class="remove-member-button" aria-label="移除成員選項" onclick="removeCardMemberVariant(${rowId})">移除</button></div><label for="member-name-${rowId}">成員名稱</label><input id="member-name-${rowId}" data-variant-name type="text" required placeholder="例：KEONHO"><div class="form-row"><div class="form-field"><label for="member-price-${rowId}">成員價格（NT$）</label><input id="member-price-${rowId}" data-variant-price type="number" min="1" step="1" required placeholder="例：800"></div><div class="form-field"><label for="member-stock-${rowId}">成員庫存</label><input id="member-stock-${rowId}" data-variant-stock type="number" min="0" step="1" required value="1"></div></div><label for="member-image-${rowId}">成員圖片（選填）</label><input id="member-image-${rowId}" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleCardMemberImage(this)"><div class="member-image-preview" aria-live="polite">尚未選擇成員圖片</div>`;
+  list.append(row);
+}
+function removeCardMemberVariant(rowId) {
+  const row=document.querySelector(`.member-variant-row[data-row-id="${Number(rowId)}"]`);row?.remove();
+  document.querySelectorAll('#member-variant-list .member-variant-heading b').forEach((label,index)=>{label.textContent=`成員選項 ${index+1}`;});
+}
+async function compressCardImage(file) {
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('請選擇 JPG、PNG 或 WebP 圖片。');
+  if(file.size>10*1024*1024)throw Error('單張原始照片請小於 10 MB。');
+  const localUrl=URL.createObjectURL(file);
+  try{
+    const image=new Image();image.src=localUrl;await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
+    const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const context=canvas.getContext('2d');context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+    let data='';for(const quality of [0.82,0.72,0.62,0.52,0.42]){data=canvas.toDataURL('image/jpeg',quality);if(data.length<=600000)break;}
+    if(data.length>600000)throw Error('照片壓縮後仍太大，請改選較小的圖片。');return data;
+  }finally{URL.revokeObjectURL(localUrl);}
+}
+async function handleCardMemberImage(input) {
+  const row=input.closest('.member-variant-row'),preview=row?.querySelector('.member-image-preview'),file=input.files?.[0];if(!row||!preview||!file)return;
+  preview.textContent='圖片處理中…';
+  try{row.dataset.imageData=await compressCardImage(file);preview.innerHTML=`<img src="${row.dataset.imageData}" alt="成員照片預覽">`;}catch(error){row.dataset.imageData='';input.value='';preview.textContent=error.message||'無法讀取圖片';toast(preview.textContent);}
+}
+
 async function submitEnhanced(kind, rideId = '') {
   const body = Object.fromEntries([...$('#modal-content').querySelectorAll('input,select')].map(el => [el.name, el.value]));
   if (kind === 'card') {
-    if (!body.title?.trim() || !body.artist?.trim() || !Number.isFinite(Number(body.price)) || Number(body.price) < 1 || !body.condition?.trim()) { toast('請填寫小卡名稱、團體、有效價格與商品狀況'); return; }
+    if (!body.title?.trim() || !body.artist?.trim() || !body.condition?.trim()) { toast('請填寫商品名稱、藝人／團體與商品狀況'); return; }
     if (!pendingCardImages.length) { toast('小卡照片為必填，請至少新增一張'); return; }
     body.imageDatas = pendingCardImages;
+    if(body.productKind==='member-set'){
+      const rows=[...document.querySelectorAll('#member-variant-list .member-variant-row')];
+      body.variants=rows.map(row=>({name:row.querySelector('[data-variant-name]')?.value.trim()||'',price:Number(row.querySelector('[data-variant-price]')?.value),stock:Number(row.querySelector('[data-variant-stock]')?.value),imageData:row.dataset.imageData||''}));
+      if(!body.variants.length||body.variants.some(variant=>!variant.name||!Number.isFinite(variant.price)||variant.price<1||!Number.isInteger(variant.stock)||variant.stock<0)){toast('請為每位成員填寫名稱、有效價格及 0 以上整數庫存');return;}
+      body.price='';body.stock=body.variants.reduce((sum,variant)=>sum+variant.stock,0);
+    }else if(!Number.isFinite(Number(body.price))||Number(body.price)<1||!Number.isInteger(Number(body.stock))||Number(body.stock)<0){toast('請填寫有效價格與 0 以上整數庫存');return;}
   }
   for (const key of ['price','capacity','minMembers','targetAmount','contribution','deliveryDays','amount']) if (body[key]) body[key] = Number(body[key]);
   body.seller = body.seller || user.name; body.host = user.name; body.email = user.email;
@@ -151,15 +225,49 @@ submitForm = submitEnhanced;
 buyCard = async function(id) {
   const card=(state.cards||[]).find(item=>item.id===id); if(!card)return;
   if(!user){$('#modal').close();openAuth();toast('登入後才能建立訂單');return;}
-  if(!confirm(`要建立「${card.title}」的 Demo 訂單嗎？\n金額 ${money(card.price)}。此步驟不會扣款。`))return;
+  const variant=selectedCardVariant(card);
+  if(card.productKind==='member-set'&&!variant){toast('請先選擇要購買的成員');return;}
+  if(variant&&Number(variant.stock)<1||!variant&&Number.isInteger(Number(card.stock))&&Number(card.stock)<1){toast('此商品目前已售完');return;}
+  const unitPrice=variant?Number(variant.price):Number(card.price),quantity=1;
+  if(!confirm(`要建立「${card.title}${variant?`｜${variant.name}`:''}」的 Demo 訂單嗎？\n數量 ${quantity}，金額 ${money(unitPrice*quantity)}。此步驟不會扣款。`))return;
   try {
-    const order=await api('/orders',{cardId:card.id});
+    const order=await api('/orders',{cardId:card.id,...(variant?{variantId:variant.id}:{}),quantity});
     $('#modal').close();
     if(confirm(`訂單 ${order.id} 已建立。要進行 Mock 模擬付款嗎？\n不會產生真實扣款。`)){await api('/pay/'+order.id,{});toast('Mock 付款完成，沒有真實扣款。');}
     else toast('已建立待付款 Demo 訂單。');
     activeTab='orders';await load();document.querySelector('#ledger').scrollIntoView({behavior:'smooth'});
   } catch(error) { toast(error.message); }
 };
+
+function readCardCart(){try{return JSON.parse(localStorage.getItem(CARD_CART_KEY)||'[]').filter(line=>line&&line.cardId);}catch{return [];}}
+function saveCardCart(lines){localStorage.setItem(CARD_CART_KEY,JSON.stringify(lines));renderCartBadge();}
+function renderCartBadge(){const button=$('#card-cart-button');if(!button)return;const count=readCardCart().reduce((sum,line)=>sum+Number(line.quantity||0),0);button.innerHTML=`🛒 購物車 <span class="cart-count">${count}</span>`;}
+function addCardToCart(cardId){
+  const card=(state.cards||[]).find(item=>item.id===cardId);if(!card)return;
+  const variant=selectedCardVariant(card);if(card.productKind==='member-set'&&!variant){toast('請先選擇要加入購物車的成員');return;}
+  if(variant&&Number(variant.stock)<1||!variant&&Number.isInteger(Number(card.stock))&&Number(card.stock)<1){toast('此商品目前已售完');return;}
+  const lines=readCardCart(),variantId=variant?.id||'';const existing=lines.find(line=>line.cardId===cardId&&(line.variantId||'')===variantId);
+  if(existing)existing.quantity=Number(existing.quantity||1)+1;else lines.push({cardId,variantId,quantity:1});
+  saveCardCart(lines);toast(`已加入購物車：${variant?.name||card.title}`);
+}
+function updateCartQuantity(cardId,variantId,change){const lines=readCardCart(),line=lines.find(item=>item.cardId===cardId&&(item.variantId||'')===(variantId||''));if(!line)return;line.quantity=Number(line.quantity||1)+change;if(line.quantity<1)return removeCartItem(cardId,variantId);saveCardCart(lines);openCart();}
+function removeCartItem(cardId,variantId){saveCardCart(readCardCart().filter(item=>!(item.cardId===cardId&&(item.variantId||'')===(variantId||''))));openCart();}
+function openCart(){
+  const lines=readCardCart(),details=lines.map(line=>{const card=(state.cards||[]).find(item=>item.id===line.cardId);const variant=card?.productKind==='member-set'?(card.variants||[]).find(item=>item.id===line.variantId):null;const available=!!card&&(card.productKind!=='member-set'||!!variant);const price=variant?Number(variant.price):Number(card?.price||0),stock=variant?Number(variant.stock):Number(card?.stock);return {line,card,variant,available,price,stock};});
+  const total=details.reduce((sum,item)=>sum+(item.available?item.price*Number(item.line.quantity||1):0),0);
+  $('#modal-content').innerHTML=`<div class="eyebrow">STAR CART · Demo 購物車</div><h2>我的購物車</h2><p>購物車資料只保存在此瀏覽器；送出時會再次向伺服器確認價格與庫存。</p>${details.length?`<div class="card-cart-lines">${details.map(({line,card,variant,available,price,stock})=>`<article class="card-cart-line"><div class="cart-line-title"><b>${esc(card?.title||'商品已不存在')}</b><small>${esc(variant?.name||'單張商品')} · ${available?`NT$ ${price.toLocaleString()}`:'選項已不可用'} · ${available&&Number.isInteger(stock)?`庫存 ${stock}`:''}</small></div><div class="cart-line-controls"><button type="button" aria-label="減少數量" onclick="updateCartQuantity('${esc(line.cardId)}','${esc(line.variantId||'')}',-1)">−</button><span>${Number(line.quantity||1)}</span><button type="button" aria-label="增加數量" onclick="updateCartQuantity('${esc(line.cardId)}','${esc(line.variantId||'')}',1)">＋</button><button type="button" class="cart-remove" onclick="removeCartItem('${esc(line.cardId)}','${esc(line.variantId||'')}')">移除</button></div></article>`).join('')}</div><div class="cart-total"><b>合計</b><strong>NT$ ${total.toLocaleString()}</strong></div><button type="button" class="btn primary submit" ${details.some(item=>!item.available||Number.isInteger(item.stock)&&item.stock<Number(item.line.quantity))?'disabled':''} onclick="checkoutCardCart()">送出訂單（Mock）</button>`:'<div class="empty">購物車目前是空的。</div>'}<button type="button" class="btn outline cart-continue" onclick="$('#modal').close()">繼續逛小卡</button>`;
+  if(!$('#modal').open)$('#modal').showModal();
+}
+async function checkoutCardCart(){
+  if(!user){$('#modal').close();openAuth();toast('登入後即可送出購物車訂單');return;}
+  const lines=readCardCart();if(!lines.length)return;
+  try{
+    const result=await api('/orders/batch',{items:lines.map(line=>({cardId:line.cardId,...(line.variantId?{variantId:line.variantId}:{}),quantity:Number(line.quantity||1)}))});
+    saveCardCart([]);$('#modal').close();
+    if(confirm(`已建立 ${result.orders.length} 筆 Demo 訂單，總額 ${money(result.totalAmount)}。要逐筆進行 Mock 模擬付款嗎？\n不會產生真實扣款。`)){for(const order of result.orders)await api('/pay/'+order.id,{});toast('Mock 付款完成，沒有真實扣款。');}else toast('已建立待付款 Demo 訂單。');
+    activeTab='orders';await load();document.querySelector('#ledger').scrollIntoView({behavior:'smooth'});
+  }catch(error){toast(error.message);await load();openCart();}
+}
 
 async function handleCardPhotos(input) {
   const files = [...(input.files || [])];
@@ -168,23 +276,7 @@ async function handleCardPhotos(input) {
   if (!preview || !files.length) return;
   if (files.length > 10) { input.value = ''; preview.innerHTML = '<span>一次最多選擇 10 張照片。</span>'; toast('每張小卡最多可上傳 10 張照片'); return; }
   try {
-    for (const file of files) {
-      if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw Error('請選擇 JPG、PNG 或 WebP 圖片。');
-      if (file.size > 10 * 1024 * 1024) throw Error('單張原始照片請小於 10 MB。');
-      const localUrl=URL.createObjectURL(file);
-      try {
-        const image=new Image();image.src=localUrl;
-        await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
-        const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight));
-        const canvas=document.createElement('canvas');
-        canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-        const context=canvas.getContext('2d');context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
-        let data='';
-        for(const quality of [0.82,0.72,0.62,0.52,0.42]){data=canvas.toDataURL('image/jpeg',quality);if(data.length<=600000)break;}
-        if(data.length>600000)throw Error('照片壓縮後仍太大，請改選較小的圖片。');
-        pendingCardImages.push(data);
-      } finally { URL.revokeObjectURL(localUrl); }
-    }
+    for (const file of files) pendingCardImages.push(await compressCardImage(file));
     renderPendingCardPhotos();
   } catch (error) {
     input.value = '';pendingCardImages=[];
@@ -307,7 +399,9 @@ load = async function() {
   state = await api('/state');
   if (user && !(state.users || []).some(member => member.email === user.email)) { user=null;localStorage.removeItem('jg-user'); }
   render();
+  renderCartBadge();
 };
+renderCartBadge();
 renderAccount = function() {
   const account=$('#account');
   if(!user){account.innerHTML='<button class="btn pale" onclick="openAuth()">登入 / 註冊</button>';return;}

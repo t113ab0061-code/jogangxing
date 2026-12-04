@@ -8,7 +8,7 @@ const PRODUCTION = process.env.NODE_ENV === 'production';
 const DATA_DIR = process.env.JOGANG_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 const DB = path.join(DATA_DIR, 'db.json');
 const SEED_DB = path.join(__dirname, 'data-seed.json');
-app.use(express.json({limit:'10mb'}));
+app.use(express.json({limit:'24mb'}));
 app.disable('x-powered-by');
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');if(PRODUCTION)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');next();});
 app.use(express.static(path.join(__dirname, 'public')));
@@ -63,6 +63,15 @@ function id(prefix){return prefix+'-'+Date.now().toString(36).toUpperCase()+'-'+
 function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 function isISODate(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(`${value}T00:00:00.000Z`);return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value}
 function isClockTime(value){return typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)}
+function prepareCardImage(data){
+  const match=String(data||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if(!match)throw Object.assign(new Error('照片格式請使用 JPG、PNG 或 WebP'),{status:400});
+  const bytes=Buffer.from(match[2],'base64');
+  if(!bytes.length||bytes.length>450*1024)throw Object.assign(new Error('每張照片壓縮後需小於 450 KB'),{status:413});
+  const valid=match[1]==='jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+  if(!valid)throw Object.assign(new Error('無法辨識此圖片檔案'),{status:400});
+  return {bytes,extension:match[1]==='jpeg'?'jpg':match[1]};
+}
 function score(u){const c=u.credit||{};return Math.max(0,Math.min(100,Math.round((c.completion||0)*.35+(c.review||0)*.25+(c.punctual||0)*.2+(100-(c.disputes||0)*20)*.2)));}
 app.get('/health',(req,res)=>{try{read();res.json({status:'ok'});}catch(e){res.status(500).json({status:'error'});}});
 app.get('/api/state',(req,res)=>{
@@ -119,25 +128,36 @@ app.post('/api/register',(req,res)=>{
 });
 app.post('/api/cards',(req,res)=>{
   const db=read(),{title,artist,price,condition,evidence}=req.body;
-  if(!title||!artist||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的商品資訊與價格'});
+  if(!String(title||'').trim()||!String(artist||'').trim())return res.status(400).json({error:'請提供商品名稱與藝人／團體'});
   const imageDatas=req.body.imageDatas;
   if(!Array.isArray(imageDatas)||imageDatas.length<1)return res.status(400).json({error:'至少新增一張小卡照片才能上架'});
   if(imageDatas.length>10)return res.status(400).json({error:'每張小卡最多可上傳 10 張照片'});
-  let totalBytes=0;
-  let prepared;
-  try { prepared=imageDatas.map(data=>{
-    const match=String(data).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-    if(!match)throw Object.assign(new Error('照片格式請使用 JPG、PNG 或 WebP'),{status:400});
-    const bytes=Buffer.from(match[2],'base64');totalBytes+=bytes.length;
-    if(!bytes.length||bytes.length>450*1024)throw Object.assign(new Error('每張照片壓縮後需小於 450 KB'),{status:413});
-    const valid=match[1]==='jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
-    if(!valid)throw Object.assign(new Error('無法辨識此圖片檔案'),{status:400});
-    return {bytes,mime:match[1],extension:match[1]==='jpeg'?'jpg':match[1]};
-  }); } catch(error) { return res.status(error.status||400).json({error:error.message||'照片資料無法處理'}); }
-  if(totalBytes>4500*1024)return res.status(413).json({error:'照片總容量需小於 4.5 MB，請減少張數或改選較小的照片'});
+  const productKind=req.body.productKind==='member-set'?'member-set':'single';
+  const memberVariants=productKind==='member-set'?req.body.variants:[];
+  if(productKind==='member-set'&&(!Array.isArray(memberVariants)||memberVariants.length<1||memberVariants.length>20))return res.status(400).json({error:'整套小卡請新增 1 至 20 位成員'});
+  const names=new Set();
+  if(productKind==='member-set')for(const variant of memberVariants){
+    const name=String(variant?.name||'').trim(),variantPrice=Number(variant?.price),stock=Number(variant?.stock);
+    if(!name||!Number.isFinite(variantPrice)||variantPrice<1||!Number.isInteger(stock)||stock<0)return res.status(400).json({error:'每位成員都需有名稱、有效價格及 0 以上整數庫存'});
+    const key=name.toLocaleLowerCase();if(names.has(key))return res.status(400).json({error:'成員名稱不可重複'});names.add(key);
+  }
+  if(productKind==='single'&&(!Number.isFinite(Number(price))||Number(price)<1||!Number.isInteger(Number(req.body.stock))||Number(req.body.stock)<0))return res.status(400).json({error:'一般小卡請提供有效價格與 0 以上整數庫存'});
+  let prepared=[],preparedVariants=[],totalBytes=0;
+  try {
+    prepared=imageDatas.map(data=>prepareCardImage(data));
+    preparedVariants=productKind==='member-set'?memberVariants.map(variant=>variant.imageData?prepareCardImage(variant.imageData):null):[];
+    totalBytes=[...prepared,...preparedVariants.filter(Boolean)].reduce((sum,image)=>sum+image.bytes.length,0);
+  } catch(error) { return res.status(error.status||400).json({error:error.message||'照片資料無法處理'}); }
+  if(totalBytes>9000*1024)return res.status(413).json({error:'商品照片總容量需小於 9 MB'});
   const folder=path.join(DATA_DIR,'uploads','cards');fs.mkdirSync(folder,{recursive:true});
   const imageUrls=prepared.map(image=>{const filename=`${id('IMG')}.${image.extension}`;fs.writeFileSync(path.join(folder,filename),image.bytes);return `/uploads/cards/${filename}`;});
-  const item={id:id('CARD'),title,artist,price:Number(price),condition,evidence,imageUrls,imageUrl:imageUrls[0],seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
+  const variants=productKind==='member-set'?memberVariants.map((variant,index)=>{
+    const image=preparedVariants[index],imageUrl=image?(()=>{const filename=`${id('IMG')}.${image.extension}`;fs.writeFileSync(path.join(folder,filename),image.bytes);return `/uploads/cards/${filename}`;})():String(variant.imageUrl||'');
+    return {id:id('VAR'),name:String(variant.name).trim(),imageUrl,price:Number(variant.price),stock:Number(variant.stock)};
+  }):[];
+  const unitPrice=productKind==='member-set'?Math.min(...variants.map(variant=>variant.price)):Number(price);
+  const stock=productKind==='member-set'?variants.reduce((sum,variant)=>sum+variant.stock,0):Number(req.body.stock);
+  const item={id:id('CARD'),title:String(title).trim(),artist:String(artist).trim(),price:unitPrice,stock,variants,productKind,productStatus:String(req.body.productStatus||'現貨'),category:String(req.body.category||'小卡'),subcategory:String(req.body.subcategory||''),shippingMethod:String(req.body.shippingMethod||''),shippingTime:String(req.body.shippingTime||''),paymentMethod:String(req.body.paymentMethod||''),condition,evidence,imageUrls,imageUrl:imageUrls[0],seller:req.authUser.name,sellerEmail:req.authUser.email,status:'上架中',createdAt:new Date().toISOString()};
   db.cards.unshift(item);write(db);res.json(item);
 });
 function chatMember(conversation,email){return email===conversation.buyerEmail||email===conversation.sellerEmail;}
@@ -212,11 +232,44 @@ app.post('/api/rides/:id',(req,res)=>{
   Object.assign(ride,{title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stopLocation:stop,stopTime:stop?stopTime:'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
   write(db);res.json(ride);
 });
+function planCardOrders(db,buyerEmail,lines){
+  if(!Array.isArray(lines)||!lines.length||lines.length>20)throw Object.assign(new Error('請提供 1 至 20 項購物車商品'),{status:400});
+  const plans=[],inventory=new Map();
+  for(const line of lines){
+    const card=(db.cards||[]).find(item=>item.id===String(line.cardId||''));
+    if(!card||card.status!=='上架中')throw Object.assign(new Error('此商品已下架或不存在'),{status:404});
+    const quantity=Number(line.quantity||1);
+    if(!Number.isInteger(quantity)||quantity<1||quantity>20)throw Object.assign(new Error('商品數量需為 1 至 20 的整數'),{status:400});
+    let variant=null;
+    if(Array.isArray(card.variants)&&card.variants.length){
+      variant=card.variants.find(item=>item.id===String(line.variantId||''));
+      if(!variant)throw Object.assign(new Error('請選擇有效的小卡成員'),{status:400});
+    }else if(line.variantId)throw Object.assign(new Error('一般單張小卡不接受成員選項'),{status:400});
+    const inventoryOwner=variant||(Number.isInteger(Number(card.stock))&&card.stock!==undefined?card:null);
+    if(inventoryOwner){
+      const key=`${card.id}:${variant?variant.id:'single'}`,record=inventory.get(key)||{card,variant:variant||null,quantity:0,available:Number(inventoryOwner.stock)};
+      record.quantity+=quantity;
+      if(record.quantity>record.available)throw Object.assign(new Error(`${variant?variant.name:card.title} 庫存不足，目前剩餘 ${record.available}`),{status:409});
+      inventory.set(key,record);
+    }
+    const unitPrice=Number(variant?variant.price:card.price),memberName=variant?.name||'';
+    plans.push({id:id('ORD'),cardId:card.id,variantId:variant?.id||'',memberName,quantity,unitPrice,title:memberName?`${card.title}｜${memberName}`:card.title,amount:unitPrice*quantity,buyer:buyerEmail,seller:card.seller,sellerEmail:card.sellerEmail||'',status:'待付款',createdAt:new Date().toISOString()});
+  }
+  for(const record of inventory.values()){
+    record.variant?record.variant.stock-=record.quantity:record.card.stock-=record.quantity;
+    if(record.variant)record.card.stock=(record.card.variants||[]).reduce((sum,item)=>sum+Number(item.stock||0),0);
+  }
+  return plans;
+}
 app.post('/api/orders',(req,res)=>{
-  const db=read(),card=db.cards.find(x=>x.id===req.body.cardId);
-  if(!card||card.status!=='上架中')return res.status(404).json({error:'此商品已下架或不存在'});
-  const item={id:id('ORD'),cardId:card.id,title:card.title,amount:Number(card.price),buyer:req.authUser.email,seller:card.seller,sellerEmail:card.sellerEmail,status:'待付款',createdAt:new Date().toISOString()};
-  db.orders.unshift(item);write(db);res.json(item);
+  const db=read();
+  try{const orders=planCardOrders(db,req.authUser.email,[req.body]);db.orders.unshift(...orders);write(db);res.json(orders[0]);}
+  catch(error){res.status(error.status||400).json({error:error.message||'無法建立訂單'});}
+});
+app.post('/api/orders/batch',(req,res)=>{
+  const db=read();
+  try{const orders=planCardOrders(db,req.authUser.email,req.body.items);db.orders.unshift(...orders);write(db);res.json({orders,totalAmount:orders.reduce((sum,order)=>sum+order.amount,0)});}
+  catch(error){res.status(error.status||400).json({error:error.message||'無法建立購物車訂單'});}
 });
 app.post('/api/pay/:id',(req,res)=>{
   const db=read(),order=db.orders.find(x=>x.id===req.params.id);

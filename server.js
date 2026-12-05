@@ -64,6 +64,21 @@ function id(prefix){return prefix+'-'+Date.now().toString(36).toUpperCase()+'-'+
 function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
 function isISODate(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(`${value}T00:00:00.000Z`);return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value}
 function isClockTime(value){return typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)}
+function normalizeRideStops(rawStops,legacyLocation,legacyTime,departureTime){
+  const source=Array.isArray(rawStops)?rawStops:(legacyLocation||legacyTime?[{location:legacyLocation,time:legacyTime}]:[]);
+  if(source.length>20)throw new Error('停靠站最多可新增 20 站。');
+  let previous=Number(String(departureTime||'').slice(0,2))*60+Number(String(departureTime||'').slice(3,5));
+  const stops=[];
+  for(const raw of source){
+    const location=String(raw?.location??raw?.stopLocation??'').trim(),time=String(raw?.time??raw?.stopTime??'').trim();
+    if(!location&&!time)continue;
+    if(!location||!isClockTime(time))throw new Error('每個停靠站都需同時填寫停靠地點與預計停靠時間。');
+    const minutes=Number(time.slice(0,2))*60+Number(time.slice(3,5));
+    if(minutes<=previous)throw new Error('停靠時間需晚於出發時間，且依路線順序逐站遞增。');
+    stops.push({location,time});previous=minutes;
+  }
+  return stops;
+}
 function prepareCardImage(data){
   const match=String(data||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
   if(!match)throw Object.assign(new Error('照片格式請使用 JPG、PNG 或 WebP'),{status:400});
@@ -239,22 +254,24 @@ app.post('/api/groups',(req,res)=>{
   db.groups.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides',(req,res)=>{
-  const db=read(),{title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
+  const db=read(),{title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,stops:rawStops,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
   const rideTitle=String(title||'').trim(),rideEvent=String(event||'').trim();
   const boarding=String(boardingLocation||departure||'').trim(),stop=String(stopLocation||'').trim(),destination=String(arrivalLocation||'').trim();
-  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||(stop&&!isClockTime(stopTime)))return res.status(400).json({error:'請提供有效的上下車地點、出發日期與時間、成團截止日及車資；有停靠地點時也需填預計停靠時間'});
-  const item={id:id('RIDE'),title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stopLocation:stop,stopTime:stop?stopTime:'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
+  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1)return res.status(400).json({error:'請提供有效的上下車地點、出發日期與時間、成團截止日及車資'});
+  let normalizedStops;try{normalizedStops=normalizeRideStops(rawStops,stop,stopTime,departureTime);}catch(error){return res.status(400).json({error:error.message});}
+  const item={id:id('RIDE'),title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stops:normalizedStops,stopLocation:normalizedStops[0]?.location||'',stopTime:normalizedStops[0]?.time||'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity||20),insuranceInfo,host:req.authUser.name,email:req.authUser.email,joined:1,paidAmount:0,status:'招募中',reservations:[]};
   db.rides.unshift(item);write(db);res.json(item);
 });
 app.post('/api/rides/:id',(req,res)=>{
   const db=read(),ride=(db.rides||[]).find(item=>item.id===req.params.id);
   if(!ride)return res.status(404).json({error:'找不到這筆包車'});
   if(req.authUser.role!=='admin'&&ride.email!==req.authUser.email)return res.status(403).json({error:'只有包車發起人可以編輯'});
-  const {title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
+  const {title,event,date,groupDeadline,paymentDeadline,departure,boardingLocation,departureTime,stopLocation,stopTime,stops:rawStops,arrivalLocation,price,minMembers,capacity,insuranceInfo}=req.body;
   const rideTitle=String(title||'').trim(),rideEvent=String(event||'').trim();
   const boarding=String(boardingLocation||departure||'').trim(),stop=String(stopLocation||'').trim(),destination=String(arrivalLocation||'').trim();
-  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2||(stop&&!isClockTime(stopTime)))return res.status(400).json({error:'請提供有效的包車地點與時間；有停靠地點時也需填預計停靠時間，成團截止日不可早於今天'});
-  Object.assign(ride,{title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stopLocation:stop,stopTime:stop?stopTime:'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
+  if(!rideTitle||!rideEvent||!boarding||!destination||!isISODate(date)||!isClockTime(departureTime)||!isISODate(groupDeadline)||groupDeadline<taipeiToday()||!isISODate(paymentDeadline)||!Number.isFinite(Number(price))||Number(price)<1||!Number.isFinite(Number(capacity))||Number(capacity)<2)return res.status(400).json({error:'請提供有效的包車地點與時間，且成團截止日不可早於今天'});
+  let normalizedStops;try{normalizedStops=normalizeRideStops(rawStops,stop,stopTime,departureTime);}catch(error){return res.status(400).json({error:error.message});}
+  Object.assign(ride,{title:rideTitle,event:rideEvent,date,groupDeadline,paymentDeadline,departure:boarding,boardingLocation:boarding,departureTime,stops:normalizedStops,stopLocation:normalizedStops[0]?.location||'',stopTime:normalizedStops[0]?.time||'',arrivalLocation:destination,price:Number(price),minMembers:Number(minMembers||2),capacity:Number(capacity),insuranceInfo});
   write(db);res.json(ride);
 });
 function planCardOrders(db,buyerEmail,lines){

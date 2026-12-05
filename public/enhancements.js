@@ -13,6 +13,7 @@ authForm = function(mode) {
 
 const originalRenderEvents = renderEvents;
 const rideDateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value||'')) ? value.replace(/-/g,'/') : String(value||'');
+function getRideStops(ride){return Array.isArray(ride?.stops)&&ride.stops.length?ride.stops.filter(stop=>String(stop?.location||stop?.stopLocation||'').trim()).map(stop=>({location:String(stop.location||stop.stopLocation).trim(),time:String(stop.time||stop.stopTime||'')})):ride?.stopLocation?[{location:String(ride.stopLocation).trim(),time:String(ride.stopTime||'')}]:[];}
 let pendingCardImages = [];
 const selectedCardVariantIds = Object.create(null);
 const CARD_CART_KEY = 'jg-card-cart';
@@ -97,8 +98,8 @@ renderEvents = function(type) {
       : `成團截止 ${esc(item.groupDeadline || item.paymentDeadline || '未設定')} · 付款截止 ${esc(item.paymentDeadline || '未設定')}`;
     const schedule = isRide ? `📅 ${esc(rideDateLabel(item.date))}${item.departureTime?`　🕒 ${esc(item.departureTime)}`:''}` : `📦 ${item.deliveryDays?`預計 ${Number(item.deliveryDays)} 天出貨／到貨`:item.date?`預計到貨 ${esc(item.date)}`:'出貨時間待團主確認'}`;
     const rideRoute = isRide
-      ? item.boardingLocation && item.arrivalLocation && (!item.stopLocation || item.stopTime)
-        ? `${esc(item.boardingLocation)}${item.stopLocation?` → ${esc(item.stopLocation)}${item.stopTime?`（預計停靠 ${esc(item.stopTime)}）`:''}`:''} → ${esc(item.arrivalLocation)}`
+      ? item.boardingLocation && item.arrivalLocation
+        ? [esc(item.boardingLocation),...getRideStops(item).map(stop=>`${esc(stop.location)}${stop.time?`（${esc(stop.time)}）`:''}`),esc(item.arrivalLocation)].join(' → ')
         : esc(item.departure || item.title || '')
       : '';
     return `<article class="event-card"><div class="event-top"><div class="event-icon">${isRide ? '🚌' : '✦'}</div><span class="tag">${esc(item.status)}</span></div>
@@ -130,9 +131,9 @@ openForm = function(kind, rideId = '') {
     <div class="form-row"><div class="form-field"><label for="paymentMethod">付款方式（Mock）</label><select id="paymentMethod" name="paymentMethod"><option>匯款 / 轉帳（Mock）</option><option>貨到付款（Mock）</option><option>全家取貨付款（Mock）</option><option>7-ELEVEN 取貨付款（Mock）</option><option>賣貨便取貨付款（Mock）</option><option>面交付款（Mock）</option></select></div><div class="form-field"><label for="shippingMethod">出貨／取貨方式</label><select id="shippingMethod" name="shippingMethod"><option>全家店到店</option><option>7-ELEVEN 店到店</option><option>賣貨便</option><option>郵局／宅配</option><option>面交取貨</option><option>電子商品／活動，不需出貨</option></select></div></div>
     ${field('extraFees','海外運費 / 追加費用備註（選填）')}${field('refundRule','未達標退款規則','text','','截止日未達門檻，建立全額 Demo 退款')}
     <p class="modal-note">付款方式只供揪團資訊展示，平台不會連接超商、賣貨便或物流服務；所有付款仍是 Mock 模擬，不會實際扣款。</p>`;
-  else if (kind === 'ride') html += `<p>分別設定出發、停靠及下車位置；不需中途停靠時，停靠欄位可留空。</p>
-    ${field('title','包車名稱 / 路線簡稱','text','required placeholder="例：台中到高雄演唱會包車"',editingRide?.title||'')}${field('event','演唱會 / 場次','text','required',editingRide?.event||'')}${field('boardingLocation','上車地點','text','required placeholder="例：台北車站東三門"',editingRide?.boardingLocation||editingRide?.departure||'')}${field('departureTime','出發時間','time','required',editingRide?.departureTime||'')}${field('date','出發日期','date',`min="${today}" required`,editingRide?.date||'')}${field('groupDeadline','成團截止日','date',`min="${today}" required`,editingRide?.groupDeadline||'')}${field('paymentDeadline','付款截止日','date',`min="${today}" required`,editingRide?.paymentDeadline||'')}${field('stopLocation','停靠地點（選填）','text','placeholder="例如：台中朝馬站；沒有停靠可留空" oninput="updateRideStopFields()"',editingRide?.stopLocation||'')}
-    <div class="form-field ride-stop-time-field" id="ride-stop-time-field" ${editingRide?.stopLocation?'':'hidden'}><label for="stopTime">預計停靠時間</label><input id="stopTime" name="stopTime" type="time" ${editingRide?.stopLocation?'required':''} value="${esc(editingRide?.stopTime||'')}"></div>
+  else if (kind === 'ride') html += `<p>依照路線順序新增停靠站；每站需填地點及預計停靠時間。不停靠時可直接略過。</p>
+    ${field('title','包車名稱 / 路線簡稱','text','required placeholder="例：台中到高雄演唱會包車"',editingRide?.title||'')}${field('event','演唱會 / 場次','text','required',editingRide?.event||'')}${field('boardingLocation','上車地點','text','required placeholder="例：台北車站東三門"',editingRide?.boardingLocation||editingRide?.departure||'')}${field('departureTime','出發時間','time','required',editingRide?.departureTime||'')}${field('date','出發日期','date',`min="${today}" required`,editingRide?.date||'')}${field('groupDeadline','成團截止日','date',`min="${today}" required`,editingRide?.groupDeadline||'')}${field('paymentDeadline','付款截止日','date',`min="${today}" required`,editingRide?.paymentDeadline||'')}
+    <section class="ride-stops-editor"><div class="ride-stops-heading"><div><b>沿途停靠站</b><small>可新增多站，時間需晚於出發且依順序遞增。</small></div><button type="button" class="btn outline" onclick="addRideStop()">＋ 新增停靠站</button></div><div id="ride-stops-list" class="ride-stops-list"></div></section>
     ${field('arrivalLocation','下車地點','text','required placeholder="例：高雄巨蛋"',editingRide?.arrivalLocation||'')}
     <div class="form-row">${field('price','每人車資（NT$）','number','min="1" required',editingRide?.price??'')}${field('minMembers','最低成團人數','number','min="2" required',editingRide?.minMembers??8)}</div>
     ${field('capacity','座位數','number','min="2" required',editingRide?.capacity??20)}${field('insuranceInfo','乘客險 / 旅平險資訊','text','placeholder="業者、保單或洽詢資訊；未確認請填待確認"',editingRide?.insuranceInfo||'待業者確認，平台尚未串接')}
@@ -151,17 +152,43 @@ openForm = function(kind, rideId = '') {
   else html += `<p>可提供商品照片、開箱影片或付款等交易紀錄，協助管理員依據資料處理。</p>${field('orderId','訂單 / 專案編號','text','required')}${field('reason','申訴說明','text','required')}${field('evidence','照片 / 影片 / 交易紀錄連結（選填）','url')}<p class="modal-note">請勿在公開連結放置身分證字號、地址或其他敏感資料。</p>`;
   html += `<button type="button" class="btn primary submit" onclick="submitEnhanced('${kind}'${editingRide ? `,'${esc(editingRide.id)}'` : ''})">${editingRide ? '儲存包車修改' : kind === 'dispute' ? '送出申訴' : kind === 'refund' ? '送出退款申請' : kind === 'card' ? '上架小卡' : '建立 Demo 紀錄'}</button>`;
   $('#modal').showModal(); $('#modal-content').innerHTML = html;
-  if (kind === 'ride') updateRideStopFields();
+  if (kind === 'ride') initializeRideStops(editingRide);
   if (kind === 'card') toggleCardProductKind();
 };
 
-function updateRideStopFields() {
-  const stop = document.querySelector('#stopLocation'), time = document.querySelector('#stopTime'), wrapper = document.querySelector('#ride-stop-time-field');
-  if (!stop || !time || !wrapper) return;
-  const hasStop = Boolean(stop.value.trim());
-  wrapper.hidden = !hasStop;
-  time.required = hasStop;
-  if (!hasStop) time.value = '';
+let rideStopRowCounter=0;
+function legacyRideStops(ride){
+  if(Array.isArray(ride?.stops)&&ride.stops.length)return ride.stops.map(stop=>({location:stop.location||stop.stopLocation||'',time:stop.time||stop.stopTime||''}));
+  return ride?.stopLocation?[{location:ride.stopLocation,time:ride.stopTime||''}]:[];
+}
+function initializeRideStops(ride){
+  rideStopRowCounter=0;const list=document.querySelector('#ride-stops-list');if(!list)return;
+  legacyRideStops(ride).forEach(stop=>addRideStop(stop));refreshRideStopRows();
+}
+function addRideStop(stop={}){
+  const list=document.querySelector('#ride-stops-list');if(!list)return;
+  if(list.children.length>=20){toast('停靠站最多可新增 20 站');return;}
+  const rowId=++rideStopRowCounter,row=document.createElement('div');row.className='ride-stop-row';row.dataset.rowId=String(rowId);
+  row.innerHTML=`<div class="ride-stop-row-head"><b>停靠站</b><div><button type="button" class="ride-stop-move" aria-label="停靠站上移" onclick="moveRideStop(${rowId},-1)">↑</button><button type="button" class="ride-stop-move" aria-label="停靠站下移" onclick="moveRideStop(${rowId},1)">↓</button><button type="button" class="ride-stop-remove" onclick="removeRideStop(${rowId})">刪除</button></div></div><div class="form-row"><div class="form-field"><label for="ride-stop-location-${rowId}">停靠地點</label><input id="ride-stop-location-${rowId}" data-ride-stop-location maxlength="120" placeholder="例如：新竹轉運站" value="${esc(stop.location||'')}" oninput="refreshRideStopRows()"></div><div class="form-field"><label for="ride-stop-time-${rowId}">預計停靠時間</label><input id="ride-stop-time-${rowId}" data-ride-stop-time type="time" value="${esc(stop.time||'')}" oninput="refreshRideStopRows()"></div></div>`;
+  list.append(row);refreshRideStopRows();
+}
+function removeRideStop(rowId){document.querySelector(`.ride-stop-row[data-row-id="${Number(rowId)}"]`)?.remove();refreshRideStopRows();}
+function moveRideStop(rowId,direction){
+  const list=document.querySelector('#ride-stops-list'),row=list?.querySelector(`.ride-stop-row[data-row-id="${Number(rowId)}"]`);if(!list||!row)return;
+  const rows=[...list.children],index=rows.indexOf(row),next=index+direction;if(next<0||next>=rows.length)return;
+  if(direction<0)list.insertBefore(row,rows[next]);else list.insertBefore(rows[next],row);refreshRideStopRows();
+}
+function refreshRideStopRows(){
+  const rows=[...document.querySelectorAll('#ride-stops-list .ride-stop-row')];
+  rows.forEach((row,index)=>{row.querySelector('.ride-stop-row-head>b').textContent=`停靠站 ${index+1}`;row.querySelectorAll('.ride-stop-move').forEach((button,buttonIndex)=>button.disabled=buttonIndex===0?index===0:index===rows.length-1);});
+}
+function collectRideStops(){
+  return [...document.querySelectorAll('#ride-stops-list .ride-stop-row')].map(row=>({location:row.querySelector('[data-ride-stop-location]').value.trim(),time:row.querySelector('[data-ride-stop-time]').value}));
+}
+function validateRideStops(stops,departureTime){
+  let previous=Number(String(departureTime||'').slice(0,2))*60+Number(String(departureTime||'').slice(3,5));
+  for(const stop of stops){if(!stop.location&&!stop.time)continue;if(!stop.location||!stop.time){toast('每個停靠站都需同時填寫停靠地點與預計停靠時間');return false;}const minutes=Number(stop.time.slice(0,2))*60+Number(stop.time.slice(3,5));if(minutes<=previous){toast('停靠時間需晚於出發時間，並依停靠站順序逐站遞增');return false;}previous=minutes;}
+  return true;
 }
 
 function toggleCardProductKind() {
@@ -203,7 +230,12 @@ async function handleCardMemberImage(input) {
 }
 
 async function submitEnhanced(kind, rideId = '') {
-  const body = Object.fromEntries([...$('#modal-content').querySelectorAll('input,select')].map(el => [el.name, el.value]));
+  const body = Object.fromEntries([...$('#modal-content').querySelectorAll('input,select')].filter(el=>el.name).map(el => [el.name, el.value]));
+  if(kind==='ride'){
+    body.stops=collectRideStops();
+    if(!validateRideStops(body.stops,body.departureTime))return;
+    body.stopLocation=body.stops[0]?.location||'';body.stopTime=body.stops[0]?.time||'';
+  }
   if (kind === 'card') {
     if (!body.title?.trim() || !body.artist?.trim() || !body.condition?.trim()) { toast('請填寫商品名稱、藝人／團體與商品狀況'); return; }
     if (!pendingCardImages.length) { toast('小卡照片為必填，請至少新增一張'); return; }
@@ -299,9 +331,9 @@ join = async function(type, id) {
   if (!user) { openAuth(); toast('請先登入再繼續'); return; }
   if (type === 'rides') {
     const ride = state.rides.find(x => x.id === id); if (!ride) return;
-    const structuredRoute=Boolean(ride.boardingLocation&&ride.arrivalLocation&&(!ride.stopLocation||ride.stopTime));
+    const stops=getRideStops(ride),structuredRoute=Boolean(ride.boardingLocation&&ride.arrivalLocation);
     const route=structuredRoute
-      ? `<div class="ride-route-info"><div class="ride-route-point"><small>上車地點</small><b>${esc(ride.boardingLocation)}</b></div>${ride.stopLocation?`<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>停靠地點</small><b>${esc(ride.stopLocation)}</b><small>預計停靠時間 ${esc(ride.stopTime)}</small></div>`:''}<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>下車地點</small><b>${esc(ride.arrivalLocation)}</b></div></div>`
+      ? `<div class="ride-route-info"><div class="ride-route-point"><small>上車地點</small><b>${esc(ride.boardingLocation)}</b></div>${stops.map((stop,index)=>`<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>停靠站 ${index+1}</small><b>${esc(stop.location)}</b><small>預計停靠時間 ${esc(stop.time)}</small></div>`).join('')}<span class="ride-route-arrow" aria-hidden="true">↓</span><div class="ride-route-point"><small>下車地點</small><b>${esc(ride.arrivalLocation)}</b></div></div>`
       : `<div class="ride-route-info"><div class="ride-route-point"><small>既有路線</small><b>${esc(ride.title)}</b>${ride.departure?`<small>上車地點 ${esc(ride.departure)}</small>`:''}</div></div>`;
     $('#modal-content').innerHTML=`<div class="eyebrow">RIDE DETAILS · DEMO</div><h2>${esc(ride.title)}</h2><p>${esc(ride.event)}</p>${route}<div class="ride-schedule-info"><span>出發日期</span><b>${esc(rideDateLabel(ride.date))}</b>${ride.departureTime?`<span>出發時間</span><b>${esc(ride.departureTime)}</b>`:''}${ride.groupDeadline?`<span>成團截止日</span><b>${esc(rideDateLabel(ride.groupDeadline))}</b>`:''}${ride.paymentDeadline?`<span>付款截止日</span><b>${esc(rideDateLabel(ride.paymentDeadline))}</b>`:''}<span>每人車資（Mock）</span><b>${money(ride.price)}</b><span>座位</span><b>${Number(ride.joined||0)} / ${Number(ride.capacity||0)} 人</b></div><p class="modal-note">保留座位只會建立 Demo 紀錄，不會扣款；車行與保險尚未實際合作。</p><button type="button" class="btn primary submit" onclick="reserveRide('${esc(ride.id)}')">保留座位（Demo）</button>`;
     $('#modal').showModal();
